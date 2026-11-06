@@ -40,7 +40,7 @@ namespace IntersectUtilities.LineTypes
 
         public override string ToString() => Title;
 
-        /// <summary>CCL: the text in up to four pieces, then the same pieces turned over.</summary>
+        /// <summary>CCL: the text in up to four pieces, then the pieces turned over in reverse order.</summary>
         public static readonly LinetypePreset TextBothWays = new(
             "CCL", "Text both ways, in pieces",
             "Line, the text (cut into up to 4 pieces so it bends with the line), a double line, the text turned over, line.",
@@ -169,8 +169,11 @@ namespace IntersectUtilities.LineTypes
                 : Pieces(text, maxPieces);
             int n = forward.Count;
             double inner = n > 1 ? 0.0 : p.TextBuffer;
-            // Each piece's letters reversed, the pieces kept in order.
-            List<string> reversed = forward.Select(piece => new string(piece.Reverse().ToArray())).ToList();
+            // The pieces in reverse order, each piece's letters kept: turned over, the last piece
+            // comes first along the line, so read from the other side they spell the text again.
+            // The old CCL reversed each piece's letters and kept the order, which reads wrong
+            // from the other side (owner, 2026-11-06: GL turned over is L, G, not G, L).
+            List<string> reversed = Enumerable.Reverse(forward).ToList();
             double line = Math.Max(0.0, (p.LineLength - Math.Abs(XDash(p, width))) / 2.0);
 
             // Each piece has its pad split before and after it, so the letters stand evenly
