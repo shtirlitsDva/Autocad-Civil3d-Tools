@@ -451,18 +451,8 @@ internal static class FjvCentreline
 
             foreach (Run f in fremRuns)
             {
-                List<List<Point3d>> traced = TraceBisector(
-                    f.Pl, returIdx, MaxPairSeparation, BisectorStep);
-
                 int first = pieces.Count;
-                foreach (List<Point3d> piece in traced)
-                {
-                    Polyline mid = FitPolyline(piece, BisectorFitTol);
-                    if (mid == null) continue;
-                    if (mid.NumberOfVertices < 2 || mid.Length < MinPieceLength)
-                    { mid.Dispose(); continue; }
-                    pieces.Add(mid);
-                }
+                pieces.AddRange(BondedPieces(f.Pl, returIdx));
 
                 if (pieces.Count == first) { result.UnpairedRuns.Add(f.Sources); continue; }
 
@@ -599,6 +589,26 @@ internal static class FjvCentreline
             Type.Add(type);
             Source.Add(source);
         }
+    }
+
+    /// <summary>
+    /// The Centreline pieces of one bonded pair: the trimmed bisector of the
+    /// <paramref name="frem"/> run and the retur runs, traced station by
+    /// station and refitted with lines and arcs (see Build). A piece too short
+    /// to be a corridor is dropped. The caller owns the pieces.
+    /// </summary>
+    internal static List<Polyline> BondedPieces(Polyline frem, List<RunGeom> returRuns)
+    {
+        List<Polyline> pieces = new List<Polyline>();
+        foreach (List<Point3d> piece in TraceBisector(frem, returRuns, MaxPairSeparation, BisectorStep))
+        {
+            Polyline mid = FitPolyline(piece, BisectorFitTol);
+            if (mid == null) continue;
+            if (mid.NumberOfVertices < 2 || mid.Length < MinPieceLength)
+            { mid.Dispose(); continue; }
+            pieces.Add(mid);
+        }
+        return pieces;
     }
 
     private sealed record Transition(BlockReference Br, List<int> PortNodes);
@@ -1002,6 +1012,10 @@ internal static class FjvCentreline
     //and curvature produce, and rejects 45-degree-and-up branch sheets at tees.
     private const double ChordSkewSin = 0.57357643635104609;
 
+    //A vertex turning less than this is smooth: a join of its two segments,
+    //on both of them, and a corner of neither.
+    private const double SmoothTurn = 1e-3;
+
     /// <summary>
     /// Traces the corridor sheet of the trimmed bisector between
     /// <paramref name="frem"/> and the retur runs. Stations are placed every
@@ -1010,7 +1024,9 @@ internal static class FjvCentreline
     /// joined by a miter intersection, the way offset corners join. At each
     /// station the equidistant radius r solves dist(fp + r*n, retur) = r, which
     /// is a guaranteed bisection root because g(r) = dist - r is monotone
-    /// nonincreasing (the distance field has unit gradient). Stations without a
+    /// nonincreasing (the distance field has unit gradient). A station at a
+    /// corner of the pair (see the loop) is not traced; the clean stations on
+    /// either side are joined by their miter instead. Stations without a
     /// valid correspondence, or whose foot moves to another retur run, split the
     /// trace into separate pieces.
     /// </summary>
@@ -1020,10 +1036,9 @@ internal static class FjvCentreline
         double maxSep,
         double step)
     {
-        //A vertex turning less than this is treated as smooth.
-        const double minMiterTurn = 1e-3;
-
         double totalLen = frem.Length;
+        RunGeom fremGeom = BuildRunGeom(frem);
+        int lastSeg = frem.NumberOfVertices - 2;
 
         #region Station distances: regular steps plus every vertex station
         List<double> dists = new List<double>();
@@ -1031,6 +1046,16 @@ internal static class FjvCentreline
         dists.Add(totalLen);
         for (int i = 1; i < frem.NumberOfVertices - 1; i++)
             dists.Add(frem.GetDistanceAtParameter(i));
+        //An arc shorter than the step can fall between two stations and be
+        //seen by neither, so its middle is a station: the trace has to know
+        //the frem turned there, to miter a corner the arc makes or to keep to
+        //the mid arc of a concentric pair.
+        for (int i = 0; i <= lastSeg; i++)
+        {
+            if (fremGeom.SegType[i] != 1) continue;
+            double d0 = frem.GetDistanceAtParameter(i), d1 = frem.GetDistanceAtParameter(i + 1);
+            if (d1 - d0 < step) dists.Add((d0 + d1) / 2.0);
+        }
         dists.Sort();
         #endregion
 
@@ -1041,9 +1066,11 @@ internal static class FjvCentreline
         //intersection when both solve, the way offset corners join. The
         //equidistant set itself bulges outward at a sharp double corner (the
         //diagonal is equidistant to the two corner POINTS at more than the
-        //half-gap), which is not how a pipe pair's axis corners.
-        List<(Point3d P, Vector3d T, int Kind)> stations =
-            new List<(Point3d, Vector3d, int)>();
+        //half-gap), which is not how a pipe pair's axis corners. Seg and
+        //SegAfter are the frem segments the station lies on: one, or both
+        //either side of a smooth join.
+        List<(Point3d P, Vector3d T, int Kind, int Seg, int SegAfter)> stations =
+            new List<(Point3d, Vector3d, int, int, int)>();
         double prevD = double.MinValue;
         foreach (double d in dists)
         {
@@ -1061,23 +1088,25 @@ internal static class FjvCentreline
             {
                 Vector3d t = frem.GetFirstDerivative(par);
                 if (t.Length < 1e-12) continue;
-                stations.Add((fp, t.GetNormal(), 0));
+                int on = Math.Min((int)Math.Floor(par), lastSeg);
+                stations.Add((fp, t.GetNormal(), 0, on, on));
                 continue;
             }
 
+            int vertex = (int)Math.Round(par);
             Vector3d tin = frem.GetFirstDerivative(
                 Math.Max(par - 1e-6, 0.0)).GetNormal();
             Vector3d tout = frem.GetFirstDerivative(
                 Math.Min(par + 1e-6, frem.EndParam)).GetNormal();
             double ang = Math.Atan2(
                 tin.X * tout.Y - tin.Y * tout.X, tin.DotProduct(tout));
-            if (Math.Abs(ang) < minMiterTurn)
+            if (Math.Abs(ang) < SmoothTurn)
             {
-                stations.Add((fp, tin, 0));
+                stations.Add((fp, tin, 0, vertex - 1, vertex));
                 continue;
             }
-            stations.Add((fp, tin, 1));
-            stations.Add((fp, tout, 2));
+            stations.Add((fp, tin, 1, vertex - 1, vertex - 1));
+            stations.Add((fp, tout, 2, vertex, vertex));
         }
         #endregion
 
@@ -1088,16 +1117,20 @@ internal static class FjvCentreline
         //different sheets - split rather than bridge.
         double jumpLimit = 5.0 * step;
 
-        bool pendingMiter = false;
+        //A miter is due between the last point traced and the next one when
+        //the frem turned between them: after a Kind-1 station, or across
+        //corner stations that were not traced.
+        bool miterDue = false;
         int curRun = -1;
         Point3d miterP = Point3d.Origin;
         Vector3d miterT = Vector3d.XAxis;
 
-        foreach ((Point3d fp, Vector3d T, int kind) in stations)
+        foreach ((Point3d fp, Vector3d T, int kind, int seg, int segAfter) in stations)
         {
-            double d0 = ValidDist(fp, T, 0.0, returRuns, maxSep, out Point3d q0, out int q0Run);
+            double d0 = ValidDist(fp, T, 0.0, returRuns, maxSep, out Point3d q0, out int q0Run, out OnBends q0On);
             bool ok = d0 <= maxSep;
             Point3d bis = Point3d.Origin;
+            double r = 0.0;
 
             if (ok)
             {
@@ -1108,12 +1141,12 @@ internal static class FjvCentreline
 
                 double lo = 0.0, hi = d0;
                 double gHi = ValidDist(
-                    fp + n * hi, T, 0.0, returRuns, maxSep, out _, out _) - hi;
+                    fp + n * hi, T, 0.0, returRuns, maxSep, out _, out _, out _) - hi;
                 if (gHi > 0.0)
                 {
                     hi = maxSep;
                     gHi = ValidDist(
-                        fp + n * hi, T, 0.0, returRuns, maxSep, out _, out _) - hi;
+                        fp + n * hi, T, 0.0, returRuns, maxSep, out _, out _, out _) - hi;
                 }
 
                 if (gHi > 0.0) ok = false;
@@ -1123,24 +1156,45 @@ internal static class FjvCentreline
                     {
                         double mid = (lo + hi) / 2.0;
                         double g = ValidDist(
-                            fp + n * mid, T, 0.0, returRuns, maxSep, out _, out _) - mid;
+                            fp + n * mid, T, 0.0, returRuns, maxSep, out _, out _, out _) - mid;
                         if (g > 0.0) lo = mid; else hi = mid;
                     }
-                    double r = (lo + hi) / 2.0;
+                    r = (lo + hi) / 2.0;
                     bis = fp + n * r;
                     //The sheet filter can make the distance field jump; accept
                     //only a true root, not a discontinuity bisection homed on.
                     double res = ValidDist(
-                        bis, T, 0.0, returRuns, maxSep, out _, out _) - r;
+                        bis, T, 0.0, returRuns, maxSep, out _, out _, out _) - r;
                     if (Math.Abs(res) > 1e-4) ok = false;
                 }
             }
 
             if (!ok)
             {
-                pendingMiter = false;
+                miterDue = false;
                 if (cur.Count > 1) pieces.Add(cur);
                 cur = new List<Point3d>();
+                continue;
+            }
+
+            //A CORNER OF THE PAIR IS MITERED, NOT TRACED. Where a carrier
+            //turns through a bend tighter than half the spacing - an arc of
+            //smaller radius, or a sharp vertex - the two carriers stop being
+            //offsets of each other: the outer one's offset would fold back
+            //through its bend's centre, and the other carrier's bend stands a
+            //stagger further along the legs. The equidistant set there is a
+            //wiggle of short arcs and kinks, and a route reads every kink as a
+            //corner of its own (FJV-Fremtid_DEV 003, round 200: one pair of
+            //forged bends became three elbows, 15 and 32 mm of pipe between
+            //them). The pair's axis corners where its straight midlines meet,
+            //so such a station is not traced, and its clean neighbours are
+            //joined by their miter below. Feet that follow each other - two straights, or two arcs
+            //about one centre - are a concentric pair however tight the bend,
+            //and their mid arc is traced as it always was.
+            OnBends fremOn = new OnBends(Bend.Of(fremGeom, seg), Bend.Of(fremGeom, segAfter));
+            if (!fremOn.Follows(q0On) && (fremOn.TighterThan(r) || q0On.TighterThan(r)))
+            {
+                if (cur.Count > 0) miterDue = true;
                 continue;
             }
 
@@ -1153,18 +1207,18 @@ internal static class FjvCentreline
                 (q0Run != curRun ||
                  cur[cur.Count - 1].DistanceHorizontalTo(bis) > jumpLimit))
             {
-                pendingMiter = false;
+                miterDue = false;
                 if (cur.Count > 1) pieces.Add(cur);
                 cur = new List<Point3d>();
             }
 
             curRun = q0Run;
 
-            //Join the two one-sided corner points through their miter: the
-            //intersection of the incoming mid-line (through the Kind-1 point
+            //Join the last point traced and this one through their miter: the
+            //intersection of the incoming mid-line (through the last point
             //along its tangent) with the outgoing one, when it lies between
             //them and within a sane miter length.
-            if (kind == 2 && pendingMiter)
+            if (miterDue)
             {
                 //Lines miterP + t1*miterT and bis + s*T; the miter is valid
                 //when it lies ahead of the incoming point (t1 > 0), behind
@@ -1182,8 +1236,9 @@ internal static class FjvCentreline
                             miterP.Y + t1 * miterT.Y, 0.0));
                 }
             }
-            pendingMiter = kind == 1;
-            if (pendingMiter) { miterP = bis; miterT = T; }
+            miterDue = kind == 1;
+            miterP = bis;
+            miterT = T;
 
             cur.Add(bis);
         }
@@ -1290,7 +1345,7 @@ internal static class FjvCentreline
     /// doubles so the distance query in the bisector trace runs without any
     /// AutoCAD API calls or allocations.
     /// </summary>
-    private sealed class RunGeom
+    internal sealed class RunGeom
     {
         public double MinX, MinY, MaxX, MaxY;
         //Per segment: type 0 = line (A + t*U, t in [0, Len]),
@@ -1303,8 +1358,65 @@ internal static class FjvCentreline
         public double[] Vx, Vy, VinX, VinY, Turn;
     }
 
+    /// <summary>
+    /// The bend a foot point lies on: its radius - infinite on a straight,
+    /// nought at a sharp vertex - and its centre (the vertex itself at a
+    /// vertex). Two feet FOLLOW each other when the bisector between them is an
+    /// offset of both: two straights, or two arcs about one centre.
+    /// </summary>
+    private readonly record struct Bend(double Radius, double Cx, double Cy)
+    {
+        public static readonly Bend Straight = new Bend(double.PositiveInfinity, 0.0, 0.0);
+
+        /// <summary>The bend segment <paramref name="seg"/> of <paramref name="g"/> is.</summary>
+        public static Bend Of(RunGeom g, int seg) =>
+            g.SegType[seg] == 1 ? new Bend(g.R[seg], g.Cx[seg], g.Cy[seg]) : Straight;
+
+        /// <summary>The sharp bend interior vertex <paramref name="j"/> of <paramref name="g"/> is.</summary>
+        public static Bend AtVertex(RunGeom g, int j) => new Bend(0.0, g.Vx[j], g.Vy[j]);
+
+        public bool IsStraight => double.IsPositiveInfinity(Radius);
+
+        public bool TighterThan(double r) => Radius < r;
+
+        //Concentric to the trace's own tolerance: centres that agree within
+        //the fit tolerance make a mid arc the fit cannot tell from a circle.
+        public bool Follows(Bend other) =>
+            IsStraight
+                ? other.IsStraight
+                : !other.IsStraight &&
+                  Math.Sqrt((Cx - other.Cx) * (Cx - other.Cx) + (Cy - other.Cy) * (Cy - other.Cy))
+                      <= BisectorFitTol;
+    }
+
+    /// <summary>
+    /// The bends a point lies on: one, or the two either side of a smooth
+    /// join, which lies on both of its segments - where a leg runs into its
+    /// arc the point is the leg's end AND the arc's start.
+    /// </summary>
+    private readonly record struct OnBends(Bend Before, Bend After)
+    {
+        public static OnBends One(Bend b) => new OnBends(b, b);
+
+        /// <summary>
+        /// The bends a foot on interior vertex <paramref name="j"/> of
+        /// <paramref name="g"/> lies on: the vertex itself when it turns, the
+        /// segments either side of it when it is a smooth join.
+        /// </summary>
+        public static OnBends AtVertex(RunGeom g, int j) =>
+            Math.Abs(g.Turn[j]) < SmoothTurn
+                ? new OnBends(Bend.Of(g, j), Bend.Of(g, j + 1))
+                : One(Bend.AtVertex(g, j));
+
+        public bool TighterThan(double r) => Before.TighterThan(r) || After.TighterThan(r);
+
+        public bool Follows(OnBends other) =>
+            Before.Follows(other.Before) || Before.Follows(other.After) ||
+            After.Follows(other.Before) || After.Follows(other.After);
+    }
+
     /// <summary>Unpacks a run polyline into a <see cref="RunGeom"/>.</summary>
-    private static RunGeom BuildRunGeom(Polyline r)
+    internal static RunGeom BuildRunGeom(Polyline r)
     {
         int nSeg = r.NumberOfVertices - 1;
         RunGeom g = new RunGeom
@@ -1385,7 +1497,8 @@ internal static class FjvCentreline
     /// normal cone widened by the same slack. Run endpoints are never feet -
     /// correspondence simply ends there. Returns MaxValue when no valid foot
     /// exists within <paramref name="cutoff"/>. <paramref name="footRun"/> is
-    /// the index of the run the foot lies on, -1 when there is none.
+    /// the index of the run the foot lies on, -1 when there is none, and
+    /// <paramref name="footOn"/> the bends it lies on.
     /// </summary>
     private static double ValidDist(
         Point3d p,
@@ -1394,13 +1507,15 @@ internal static class FjvCentreline
         List<RunGeom> returRuns,
         double cutoff,
         out Point3d foot,
-        out int footRun)
+        out int footRun,
+        out OnBends footOn)
     {
         const double eps = 1e-6;
         double slack = Math.Asin(ChordSkewSin);
         double best = double.MaxValue;
         foot = Point3d.Origin;
         footRun = -1;
+        footOn = OnBends.One(Bend.Straight);
 
         for (int ri = 0; ri < returRuns.Count; ri++)
         {
@@ -1450,6 +1565,7 @@ internal static class FjvCentreline
                 best = d;
                 foot = new Point3d(fx, fy, 0.0);
                 footRun = ri;
+                footOn = OnBends.One(Bend.Of(g, i));
             }
             #endregion
 
@@ -1473,6 +1589,7 @@ internal static class FjvCentreline
                 best = d;
                 foot = new Point3d(g.Vx[j], g.Vy[j], 0.0);
                 footRun = ri;
+                footOn = OnBends.AtVertex(g, j);
             }
             #endregion
         }
