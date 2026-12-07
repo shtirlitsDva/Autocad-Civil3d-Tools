@@ -290,8 +290,8 @@ internal static class FremtidBlockWriter
             ? DynamicSizing.Reconcile(br, set).Match(() => Maybe<string>.None, error => Maybe.From(error.Message))
             : Maybe<string>.None;
 
-        // Only the values the block holds now, so a line never lists a value a later set undid.
-        List<string> applied = DynamicSizing.Holding(br, set).Select(parameter => parameter.Label).ToList();
+        // A failed sizing lists only the values the block holds now, so it never lists a value a later set undid.
+        List<string> held = DynamicSizing.Holding(br, set).Select(parameter => parameter.Label).ToList();
 
         br.AttSync();
 
@@ -300,15 +300,16 @@ internal static class FremtidBlockWriter
             string reasons = string.Join("; ", failed);
             return Sizing.Unsized(
                 $"ADVARSEL: dimensioneringen ved st. {station:0.###} fejlede ({reasons})" +
-                (applied.Count > 0 ? $"; sat: {string.Join(" ", applied)}." : "."),
+                (held.Count > 0 ? $"; sat: {string.Join(" ", held)}." : "."),
                 $"blokken kunne ikke dimensioneres ({reasons})");
         }
 
+        // The size note states the station's size as set, as before; what does not hold is only in the warning.
         return Sizing.Sized(set.Count == 0
             ? $"BEMÆRK: {br.RealName()} har ingen dimensionsparametre at sætte " +
               $"(st. {station:0.###} er DN{size.DN} {size.System} {type} {size.Series})."
             : $"Sat fra dimensionsarray ved st. {station:0.###}: " +
-              $"{(applied.Count > 0 ? string.Join(" ", applied) : "ingen af værdierne holder")}." +
+              $"{string.Join(" ", set.Select(parameter => parameter.Label))}." +
               warning.Match(reasons => $" ADVARSEL: blokken holder ikke alle værdier ({reasons}).", () => string.Empty));
     }
 

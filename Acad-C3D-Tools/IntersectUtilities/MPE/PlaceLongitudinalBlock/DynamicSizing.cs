@@ -46,10 +46,21 @@ internal static class DynamicSizing
     /// <summary>The rows of a table to try, and how the warning names them.</summary>
     private sealed record Rows(IReadOnlyList<object> Values, string Description);
 
-    /// <summary>A search through one table's rows so far: settled, and the sets AutoCAD refused.</summary>
-    private sealed record Search(bool Settled, int Refused, Maybe<string> FirstRefusal)
+    /// <summary>
+    /// A search through one table's rows so far: settled, and, counted apart, the rows AutoCAD refused and the size
+    /// parameters it refused to set again on a row it took, each with the first refusal.
+    /// </summary>
+    private sealed record Search(
+        bool Settled, int RowsRefused, Maybe<string> FirstRowRefusal, int ResetsRefused, Maybe<string> FirstResetRefusal)
     {
-        internal static readonly Search Start = new(false, 0, Maybe<string>.None);
+        internal static readonly Search Start = new(false, 0, Maybe<string>.None, 0, Maybe<string>.None);
+
+        internal string Refusals =>
+            $"{RowsRefused} rækker afvist{First(FirstRowRefusal)}, " +
+            $"{ResetsRefused} gensætninger af størrelsesparametrene afvist{First(FirstResetRefusal)}";
+
+        private static string First(Maybe<string> refusal) =>
+            refusal.Match(first => $" (første: {first})", () => string.Empty);
     }
 
     /// <summary>What the search in one table found: whether a row holds every value, and what the warning must add.</summary>
@@ -141,13 +152,11 @@ internal static class DynamicSizing
                 Search search = rows.Values.Aggregate(
                     Search.Start,
                     (done, row) => done.Settled ? done : TryRow(br, tableName, row, wanted, done));
-                string refusals = search.FirstRefusal.Match(first => $" (første: {first})", () => string.Empty);
                 return search.Settled
                     ? new TableOutcome(true, [])
                     : new TableOutcome(false,
                     [
-                        $"{tableName}: {rows.Description} afprøvet, {search.Refused} afvist{refusals}, " +
-                        "ingen giver værdierne",
+                        $"{tableName}: {rows.Description} afprøvet, {search.Refusals}; ingen giver værdierne",
                         .. Restore(br, tableName, held),
                     ]);
             },
@@ -157,15 +166,22 @@ internal static class DynamicSizing
     /// <summary>Sets the table to the row, then sets again the parameters the row does not satisfy.</summary>
     private static Search TryRow(
         BlockReference br, string tableName, object row, IReadOnlyList<SizeParameter> wanted, Search done) =>
-        SetRow(br, tableName, row)
-            .Bind(() => wanted.Where(parameter => !Reads(br, parameter)).ToList().Each(parameter => Set(br, parameter)))
-            .Match(
+        SetRow(br, tableName, row).Match(
+            () => wanted.Where(parameter => !Reads(br, parameter)).ToList().Each(parameter => Set(br, parameter)).Match(
                 () => done with { Settled = Mismatches(br, wanted).Count == 0 },
                 error => done with
                 {
-                    Refused = done.Refused + 1,
-                    FirstRefusal = done.FirstRefusal.Match(first => Maybe.From(first), () => Maybe.From(error.Message)),
-                });
+                    ResetsRefused = done.ResetsRefused + 1,
+                    FirstResetRefusal = KeepFirst(done.FirstResetRefusal, error.Message),
+                }),
+            error => done with
+            {
+                RowsRefused = done.RowsRefused + 1,
+                FirstRowRefusal = KeepFirst(done.FirstRowRefusal, error.Message),
+            });
+
+    private static Maybe<string> KeepFirst(Maybe<string> first, string message) =>
+        first.Match(kept => Maybe.From(kept), () => Maybe.From(message));
 
     /// <summary>The table back on the row it held; a refusal is a note.</summary>
     private static IEnumerable<string> Restore(BlockReference br, string tableName, Maybe<object> held) =>
