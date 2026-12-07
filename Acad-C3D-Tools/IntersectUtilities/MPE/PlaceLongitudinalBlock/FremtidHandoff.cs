@@ -153,7 +153,7 @@ internal static class FremtidHandoff
             : Result.Failure<Document, AecError>(AecError.Drawing("AutoCAD tillader ikke at skifte tegning lige nu."));
 
     /// <summary>The job's længdeprofil, while it is still open.</summary>
-    private static Maybe<Document> ProfileOf(FremtidJob job) =>
+    internal static Maybe<Document> ProfileOf(FremtidJob job) =>
         OpenDocuments().TryFirst(document => ReferenceEquals(document, job.Profile));
 
     /// <summary>

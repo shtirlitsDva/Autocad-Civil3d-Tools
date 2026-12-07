@@ -97,15 +97,16 @@ internal static class PipeTrimmer
         IReadOnlyDictionary<string, EndType> WeldSides);
 
     /// <summary>
-    /// Trims the pipe under <paramref name="block"/>, then rewrites the DriGraph links. Success describes what
-    /// happened to each polyline; a failure is the reason the pipe was left alone.
+    /// Trims the pipe under <paramref name="block"/>, then rewrites the DriGraph links. A block on one pipe of an
+    /// enkelt pair (<paramref name="side"/>) trims only that side's polylines. Success describes what happened to
+    /// each polyline; a failure is the reason the pipe was left alone.
     /// </summary>
     internal static Result<string, AecError> Trim(
-        Database db, Transaction tx, BlockReference block, string alignmentName, GraphLinks graph)
+        Database db, Transaction tx, BlockReference block, string alignmentName, Maybe<PipeSide> side, GraphLinks graph)
     {
         List<ComponentPort> ports = ComponentPorts.Read(block, tx);
 
-        return HostsOf(db, tx, ports, alignmentName)
+        return HostsOf(db, tx, ports, alignmentName, side)
             .Bind(hosts => hosts.Traverse(host => CutOf(tx, host)))
             .Bind(PlanOf)
             .Bind(plan => graph.Load()
@@ -120,7 +121,7 @@ internal static class PipeTrimmer
     }
 
     private static Result<IReadOnlyList<Host>, AecError> HostsOf(
-        Database db, Transaction tx, IReadOnlyList<ComponentPort> ports, string alignmentName)
+        Database db, Transaction tx, IReadOnlyList<ComponentPort> ports, string alignmentName, Maybe<PipeSide> side)
     {
         if (ports.Count == 0)
         {
@@ -128,9 +129,11 @@ internal static class PipeTrimmer
                 AecError.Drawing("blokken har ingen porte (MuffeIntern)"));
         }
 
-        // The alignment first: a polyline of another alignment is never projected onto.
+        // The alignment and the side first: a polyline of another alignment, or the other pipe of an enkelt pair,
+        // is never projected onto.
         return db.GetFjvPipes(tx)
             .Where(pipe => ports.Any(port => IsNearBounds(pipe, port.Position)))
+            .Where(pipe => side.Match(pipeSide => pipeSide.Holds(pipe), () => true))
             .Traverse(pipe => PropertySetFields.ReadText(pipe, tx, PipelineSet, BelongsToAlignment)
                 .Map((Maybe<string> alignment) => (Pipe: pipe, Alignment: alignment)))
             .Map(read => read
