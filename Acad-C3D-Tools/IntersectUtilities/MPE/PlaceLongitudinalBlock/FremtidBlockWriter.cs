@@ -251,16 +251,30 @@ internal static class FremtidBlockWriter
 
         // The dynamic parameter names differ per block, so they are read from the catalogue rather
         // than guessed — see SetCsvDrivenProperty. All three are tried, in this order.
-        List<Result<Maybe<string>, AecError>> results =
+        List<Result<Maybe<SizeParameter>, AecError>> results =
         [
             SetCsvDrivenProperty(br, DynamicProperty.DN1, size.DN.ToString(), $"DN{size.DN}"),
             SetCsvDrivenProperty(br, DynamicProperty.System, type.ToString(), type.ToString()),
             SetCsvDrivenProperty(br, DynamicProperty.Serie, size.Series.ToString(), size.Series.ToString()),
         ];
-        br.AttSync();
 
-        List<string> applied = results.Select(result => result.Match(label => label, _ => Maybe<string>.None)).Choose().ToList();
-        List<string> failed = results.Select(result => result.Match(_ => Maybe<string>.None, error => Maybe.From(error.Message))).Choose().ToList();
+        List<SizeParameter> set = results
+            .Select(result => result.Match(parameter => parameter, _ => Maybe<SizeParameter>.None))
+            .Choose()
+            .ToList();
+        List<string> applied = set.Select(parameter => parameter.Label).ToList();
+        List<string> failed = results
+            .Select(result => result.Match(_ => Maybe<string>.None, error => Maybe.From(error.Message)))
+            .Choose()
+            .ToList();
+
+        // A table-driven block can leave an earlier value changed by a later set; the values must all hold.
+        if (failed.Count == 0)
+        {
+            DynamicSizing.Reconcile(br, set).TapError(error => failed.Add(error.Message));
+        }
+
+        br.AttSync();
 
         if (failed.Count > 0)
         {
@@ -333,11 +347,11 @@ internal static class FremtidBlockWriter
     /// naming the dynamic property that holds the value, or <c>#Attribute</c> — which is exactly how
     /// <see cref="ComponentSchedule.ReadDynamicCsvProperty"/> reads it back. Blocks disagree on the
     /// names (DN vs DN1 vs Dim), so hard-coding them silently sizes nothing on most components.
-    /// Success with <paramref name="label"/> when set; success with None when the catalogue names no
+    /// Success with the parameter set when set; success with None when the catalogue names no
     /// parameter for the column (fixed for this block); a failure when the block has no such parameter
     /// or AutoCAD refuses the value — the size was not applied. A failure never loses the placement.
     /// </summary>
-    private static Result<Maybe<string>, AecError> SetCsvDrivenProperty(
+    private static Result<Maybe<SizeParameter>, AecError> SetCsvDrivenProperty(
         BlockReference br, DynamicProperty property, string value, string label)
     {
         // parseProperty: false gives the raw catalogue cell — the spec — instead of a resolved value.
@@ -347,22 +361,10 @@ internal static class FremtidBlockWriter
         // pattern. Neither is something we can write back.
         if (string.IsNullOrEmpty(spec) || !spec.StartsWith('$') || spec.Contains('{'))
         {
-            return Result.Success<Maybe<string>, AecError>(Maybe<string>.None);
+            return Result.Success<Maybe<SizeParameter>, AecError>(Maybe<SizeParameter>.None);
         }
 
-        string parameterName = spec[1..];
-
-        return DynamicPropertyNamed(br, parameterName)
-            .ToResult(AecError.Drawing($"{br.RealName()} har ingen parameter {parameterName}"))
-            .Bind(parameter => AutoCadCall
-                .Do($"sæt {parameterName}={value}", () => parameter.Value = value)
-                .Map(() => Maybe.From(label)));
+        SizeParameter parameter = new(spec[1..], value, label);
+        return DynamicSizing.Set(br, parameter).Map(() => Maybe.From(parameter));
     }
-
-    private static Maybe<DynamicBlockReferenceProperty> DynamicPropertyNamed(BlockReference br, string name) =>
-        br.IsDynamicBlock
-            ? br.DynamicBlockReferencePropertyCollection
-                .Cast<DynamicBlockReferenceProperty>()
-                .TryFirst(parameter => parameter.PropertyName == name)
-            : Maybe<DynamicBlockReferenceProperty>.None;
 }
