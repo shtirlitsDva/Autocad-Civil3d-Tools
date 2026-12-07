@@ -186,6 +186,8 @@ internal static class EnkeltSideChooser
     /// </summary>
     private static Result<double, AecError> StationAt(Alignment alignment, string alignmentName, Point3d point)
     {
+        double x = point.X;
+        double y = point.Y;
         double station = 0.0;
         double offset = 0.0;
         try
@@ -193,7 +195,7 @@ internal static class EnkeltSideChooser
             return AutoCadCall
                 .Do(
                     $"stationen ved det valgte punkt på {alignmentName}",
-                    () => alignment.StationOffset(point.X, point.Y, ref station, ref offset))
+                    () => alignment.StationOffset(x, y, ref station, ref offset))
                 .Map(() => station);
         }
         catch (PointNotOnEntityException)

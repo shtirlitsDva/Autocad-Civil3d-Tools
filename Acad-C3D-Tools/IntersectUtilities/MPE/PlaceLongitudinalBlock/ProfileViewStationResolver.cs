@@ -263,12 +263,11 @@ internal static class ProfileViewStationResolver
         return true;
     }
 
-    /// <summary>The plan point at the station and Civil offset (negative to the left), at elevation 0.</summary>
-    internal static Point3d PointAtStation(Alignment alignment, double station, double offset = 0.0)
+    private static Point3d PointAtStation(Alignment alignment, double station)
     {
         double x = 0.0;
         double y = 0.0;
-        alignment.PointLocation(station, offset, ref x, ref y);
+        alignment.PointLocation(station, 0.0, ref x, ref y);
         return new Point3d(x, y, 0.0);
     }
 
@@ -277,7 +276,7 @@ internal static class ProfileViewStationResolver
     /// Returns the direction of increasing station; Symboler component blocks are drawn with their
     /// run along +X, so this orients them along the pipe.
     /// </summary>
-    internal static double TangentRotation(Alignment alignment, double station)
+    private static double TangentRotation(Alignment alignment, double station)
     {
         (double behind, double ahead) = TangentChord(alignment, station);
         if (ahead - behind <= 1e-9)

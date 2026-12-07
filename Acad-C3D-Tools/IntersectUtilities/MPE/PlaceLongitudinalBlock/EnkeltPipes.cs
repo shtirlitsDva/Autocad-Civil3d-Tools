@@ -12,6 +12,7 @@ using Norsyn.AecPropertySets;
 
 using AcIntersect = Autodesk.AutoCAD.DatabaseServices.Intersect;
 using Entity = Autodesk.AutoCAD.DatabaseServices.Entity;
+using PointNotOnEntityException = Autodesk.Civil.PointNotOnEntityException;
 using Result = CSharpFunctionalExtensions.Result;
 
 namespace IntersectUtilities.MPE.PlaceLongitudinalBlock;
@@ -79,14 +80,32 @@ internal static class EnkeltPipes
         PropertySetFields.ReadText(entity, tx, PipelineSet, BelongsToAlignment)
             .Map((Maybe<string> alignment) => alignment.Match(name => name == alignmentName, () => false));
 
-    /// <summary>The plan point at the station and Civil offset (negative to the left).</summary>
+    /// <summary>
+    /// The plan point at the station and Civil offset (negative to the left), at elevation 0. Alignment.PointLocation
+    /// throws Civil's PointNotOnEntityException, which derives from System.Exception, for a station outside the
+    /// alignment (Civil 3D .NET API reference, PointLocation(Double, Double, Double, Double), Exceptions).
+    /// </summary>
     internal static Result<Point3d, AecError> PointAt(
-        Alignment alignment, string alignmentName, double station, double offset) =>
-        AutoCadCall.Run(
-            $"punktet ved st. {station:0.###}, forskudt {offset:0.###} m, på {alignmentName}",
-            () => ProfileViewStationResolver.PointAtStation(alignment, station, offset));
+        Alignment alignment, string alignmentName, double station, double offset)
+    {
+        double x = 0.0;
+        double y = 0.0;
+        try
+        {
+            return AutoCadCall
+                .Do(
+                    $"punktet ved st. {station:0.###}, forskudt {offset:0.###} m, på {alignmentName}",
+                    () => alignment.PointLocation(station, offset, ref x, ref y))
+                .Map(() => new Point3d(x, y, 0.0));
+        }
+        catch (PointNotOnEntityException)
+        {
+            return Result.Failure<Point3d, AecError>(AecError.Drawing(
+                $"st. {station:0.###}, forskudt {offset:0.###} m, ligger uden for {alignmentName}"));
+        }
+    }
 
-    /// <summary>The block rotation at the station, as <see cref="ProfileViewStationResolver.TangentRotation"/> gives it.</summary>
+    /// <summary>The block rotation at the station, as ProfileViewStationResolver.TangentRotation gives it.</summary>
     internal static Result<double, AecError> RotationAt(Alignment alignment, string alignmentName, double station)
     {
         (double behind, double ahead) = ProfileViewStationResolver.TangentChord(alignment, station);

@@ -29,11 +29,19 @@ internal static class PropertySetFields
                 .Bind(field => Maybe.From(field.Set.GetAt(field.Id)))
                 .Map(value => $"{value}"));
 
-    /// <summary>Whether the entity carries a set of the definition named.</summary>
+    /// <summary>Whether the entity carries a set of the definition named. One boundary per AutoCAD call.</summary>
     internal static Result<bool, AecError> Carries(Entity entity, Transaction tx, string setName) =>
-        AutoCadCall.Run(
-            $"læs egenskabssæt på {entity.Handle}",
-            () => Sets(entity, tx).Any(set => set.PropertySetDefinitionName == setName));
+        AutoCadCall
+            .Run($"læs egenskabssæt på {entity.Handle}", () => PropertyDataServices.GetPropertySets(entity))
+            .Bind(ids => ids
+                .Cast<ObjectId>()
+                .Traverse(id => AutoCadCall.Run(
+                    $"åbn et egenskabssæt på {entity.Handle}",
+                    () => (PropertySet)tx.GetObject(id, OpenMode.ForRead))))
+            .Bind(sets => sets.Traverse(set => AutoCadCall.Run(
+                $"læs navnet på et egenskabssæt på {entity.Handle}",
+                () => set.PropertySetDefinitionName)))
+            .Map(names => names.Contains(setName));
 
     /// <summary>
     /// Whether a value is to be written to the property: true when the entity carries it as a manual property

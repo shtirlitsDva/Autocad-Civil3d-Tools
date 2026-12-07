@@ -12,6 +12,7 @@ using IntersectUtilities.UtilsCommon.Enums;
 using Norsyn.AecPropertySets;
 
 using Entity = Autodesk.AutoCAD.DatabaseServices.Entity;
+using Result = CSharpFunctionalExtensions.Result;
 
 namespace IntersectUtilities.MPE.PlaceLongitudinalBlock;
 
@@ -159,10 +160,26 @@ internal sealed record FremtidSurvey(
         PropertySetFields.Carries(entity, tx, GraphSet)
             .Bind(carries => carries
                 ? UnitResult.Success<AecError>()
-                : AutoCadCall
-                    .Run($"læs laget for {entity.Handle}", () => PipeTrimmer.LockedLayer(entity, tx))
+                : LockedLayer(entity, tx)
                     .Bind((Maybe<string> locked) => locked.Match(
                         layer => UnitResult.Failure(AecError.Drawing(
                             $"{entity.Handle} har intet {GraphSet} og ligger på det låste lag {layer}")),
                         () => UnitResult.Success<AecError>())));
+
+    /// <summary>
+    /// As PipeTrimmer.LockedLayer: the name of the entity's layer when it is locked and the entity is not open for
+    /// write. Opening the layer is the call AutoCAD can refuse; the flags and the name are read from open objects.
+    /// </summary>
+    private static Result<Maybe<string>, AecError> LockedLayer(Entity entity, Transaction tx)
+    {
+        if (entity.IsWriteEnabled)
+        {
+            return Result.Success<Maybe<string>, AecError>(Maybe<string>.None);
+        }
+
+        ObjectId layerId = entity.LayerId;
+        return AutoCadCall
+            .Run($"læs laget for {entity.Handle}", () => (LayerTableRecord)tx.GetObject(layerId, OpenMode.ForRead))
+            .Map(layer => layer.IsLocked ? Maybe.From(layer.Name) : Maybe<string>.None);
+    }
 }
