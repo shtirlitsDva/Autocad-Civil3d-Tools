@@ -78,7 +78,7 @@ internal static class FremtidBlockWriter
         List<Placed> placed;
         using (Transaction placeTx = db.TransactionManager.StartTransaction())
         {
-            placed = sites.Select(site => Place(db, placeTx, site, blockName, survey.SizeArrays)).ToList();
+            placed = sites.Select(site => Place(db, placeTx, site, blockName, survey.SizeTables)).ToList();
             placeTx.Commit();
         }
 
@@ -147,14 +147,14 @@ internal static class FremtidBlockWriter
 
     /// <summary>
     /// Inserts and sizes one block and stamps BelongsToAlignment. The size comes from the alignment's pipeline
-    /// size array, built once per alignment by the read pass.
+    /// size array, read once per alignment by the read pass.
     /// </summary>
     private static Placed Place(
         Database db,
         Transaction tx,
         BlockSite site,
         string blockName,
-        IReadOnlyDictionary<string, Maybe<IPipelineSizeArrayV2>> sizeArrays)
+        IReadOnlyDictionary<string, Result<Maybe<SizeTable>, AecError>> sizeTables)
     {
         db.CheckOrCreateLayer(ComponentLayerName, 0);
 
@@ -172,7 +172,7 @@ internal static class FremtidBlockWriter
         BlockReference br = db.CreateBlockWithAttributes(blockName, site.Point, site.Rotation);
         br.Layer = ComponentLayerName;
 
-        Sizing sizing = SizeAtStation(br, site, sizeArrays[site.Pick.AlignmentName]);
+        Sizing sizing = SizeAtStation(br, site, sizeTables[site.Pick.AlignmentName]);
 
         PropertySetManager psmPipeline = new(db, PSetDefs.DefinedSets.DriPipelineData);
         PSetDefs.DriPipelineData pipelineDef = new();
@@ -228,7 +228,7 @@ internal static class FremtidBlockWriter
     /// every size set was accepted is sized, even when a value does not read back as given; the line
     /// then warns, naming the parameter, the value it holds and the value given.
     /// </summary>
-    private static Sizing SizeAtStation(BlockReference br, BlockSite site, Maybe<IPipelineSizeArrayV2> sizeArray)
+    private static Sizing SizeAtStation(BlockReference br, BlockSite site, Result<Maybe<SizeTable>, AecError> sizeTable)
     {
         // A definition already present in FV_Fremtid is never refreshed — CheckOrImportBlockRecord
         // imports only when the name is ABSENT — so a drawing carrying an older VERSION of the block
@@ -243,11 +243,16 @@ internal static class FremtidBlockWriter
                 $"blokken kunne ikke dimensioneres (VERSION '{blockVersion}' findes ikke i kataloget)");
         }
 
-        return sizeArray.Match(
-            array => SizeAs(br, site.Station, array.GetSizeAtStation(site.Station)),
-            () => Sizing.Unsized(
-                $"BEMÆRK: ingen rør fundet for {site.Pick.AlignmentName} — blokken har standardværdier.",
-                $"blokken kunne ikke dimensioneres (ingen rør fundet for {site.Pick.AlignmentName})"));
+        return sizeTable.Match(
+            found => found.Match(
+                table => SizeAs(br, site.Station, table.At(site.Station)),
+                () => Sizing.Unsized(
+                    $"BEMÆRK: ingen rør fundet for {site.Pick.AlignmentName} — blokken har standardværdier.",
+                    $"blokken kunne ikke dimensioneres (ingen rør fundet for {site.Pick.AlignmentName})")),
+            error => Sizing.Unsized(
+                $"ADVARSEL: rørene for {site.Pick.AlignmentName} kunne ikke læses ({error.Message}) — " +
+                "blokken har standardværdier.",
+                $"blokken kunne ikke dimensioneres (rørene kunne ikke læses: {error.Message})"));
     }
 
     /// <summary>Sets the block's size parameters to the size at its station.</summary>

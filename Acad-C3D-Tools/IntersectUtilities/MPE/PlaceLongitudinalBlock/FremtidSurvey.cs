@@ -39,45 +39,61 @@ internal abstract record StationFind
 }
 
 /// <summary>
-/// What FV_Fremtid holds for a job, read before anything is written: per alignment, the pipeline size array, and
-/// per pick, in pick order, what the station is.
+/// The sizes of one alignment's pipeline size array, copied out of it: the entries are values, so they stay valid
+/// after the read pass's transaction, which the array's own block references do not.
+/// </summary>
+internal sealed record SizeTable(IReadOnlyList<SizeEntryV2> Sizes)
+{
+    /// <summary>The size in force at the station, as PipelineSizeArrayV2Base.GetSizeAtStation gives it (END stations).</summary>
+    internal SizeEntryV2 At(double station) =>
+        Sizes.TryFirst(entry => station <= entry.EndStation).Match(entry => entry, () => default(SizeEntryV2));
+}
+
+/// <summary>
+/// What FV_Fremtid holds for a job, read before anything is written: per alignment, the sizes of its pipeline size
+/// array (none when FV_Fremtid holds no FJV entities for it, a failure when AutoCAD refused the read), and per pick,
+/// in pick order, what the station is.
 /// </summary>
 internal sealed record FremtidSurvey(
     IReadOnlyList<StationFind> Stations,
-    IReadOnlyDictionary<string, Maybe<IPipelineSizeArrayV2>> SizeArrays)
+    IReadOnlyDictionary<string, Result<Maybe<SizeTable>, AecError>> SizeTables)
 {
     /// <summary>
     /// Reads in a transaction that is aborted: building a size array attaches property sets to the entities it
-    /// reads, and none of that is kept. A size array holds values only, so it stays valid after the transaction.
-    /// The alignments are read in the længdeprofil without a lock, as CREATEOFFSETPROFILES reads them.
+    /// reads, and none of that is kept. Only the sizes are kept, copied out. The alignments are read in the
+    /// længdeprofil without a lock, as CREATEOFFSETPROFILES reads them.
     /// </summary>
     internal static Result<FremtidSurvey, AecError> Read(Database fremDb, FremtidJob job)
     {
         using Transaction fremTx = fremDb.TransactionManager.StartTransaction();
         using Transaction localTx = job.Profile.Database.TransactionManager.StartTransaction();
 
-        Dictionary<string, Maybe<IPipelineSizeArrayV2>> sizeArrays = job.Picks
+        Dictionary<string, Result<Maybe<SizeTable>, AecError>> sizeTables = job.Picks
             .DistinctBy(pick => pick.AlignmentName)
             .ToDictionary(
                 pick => pick.AlignmentName,
-                pick => BuildSizeArray(fremDb, fremTx, AlignmentOf(pick, localTx), pick.AlignmentName));
+                pick => SizesOf(fremDb, fremTx, AlignmentOf(pick, localTx), pick.AlignmentName));
 
         Result<FremtidSurvey, AecError> survey = job.Picks
-            .Traverse(pick => Find(fremDb, fremTx, localTx, pick, sizeArrays[pick.AlignmentName]))
-            .Map(stations => new FremtidSurvey(stations, sizeArrays));
+            .Traverse(pick => Find(fremDb, fremTx, localTx, pick, sizeTables[pick.AlignmentName]))
+            .Map(stations => new FremtidSurvey(stations, sizeTables));
 
         localTx.Commit();
         fremTx.Abort();
         return survey;
     }
 
+    /// <summary>
+    /// An enkelt station when its size is Enkelt (B1). A station whose sizes could not be read is not enkelt: its
+    /// block goes on the alignment, and sizing reports why it could not be sized.
+    /// </summary>
     private static Result<StationFind, AecError> Find(
         Database fremDb,
         Transaction fremTx,
         Transaction localTx,
         LongitudinalBlockPick pick,
-        Maybe<IPipelineSizeArrayV2> sizeArray) =>
-        sizeArray.Match(array => IsEnkelt(array.GetSizeAtStation(pick.Station)), () => false)
+        Result<Maybe<SizeTable>, AecError> sizeTable) =>
+        sizeTable.Match(found => found.Match(table => IsEnkelt(table.At(pick.Station)), () => false), _ => false)
             ? EnkeltPipes
                 .CrossingsAt(fremDb, fremTx, AlignmentOf(pick, localTx), pick.AlignmentName, pick.Station)
                 .Map(sides => (StationFind)new StationFind.Enkelt(pick, sides))
@@ -92,21 +108,26 @@ internal sealed record FremtidSurvey(
         size.DN != 0 && size.Type is PipeTypeEnum.Enkelt or PipeTypeEnum.Frem or PipeTypeEnum.Retur;
 
     /// <summary>
-    /// The pipeline size array of one alignment, the same construction CREATEOFFSETPROFILES uses; None when
-    /// FV_Fremtid holds no FJV entities for the alignment.
+    /// The sizes of one alignment's pipeline size array, the same construction CREATEOFFSETPROFILES uses; None when
+    /// FV_Fremtid holds no FJV entities for the alignment. Reading attaches property sets, which AutoCAD refuses on
+    /// an entity on a locked layer: that refusal is the failure.
     /// </summary>
-    private static Maybe<IPipelineSizeArrayV2> BuildSizeArray(
-        Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName)
-    {
-        PropertySetManager psmPipeline = new(fremDb, PSetDefs.DefinedSets.DriPipelineData);
-        PSetDefs.DriPipelineData pipelineDef = new();
+    private static Result<Maybe<SizeTable>, AecError> SizesOf(
+        Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName) =>
+        AutoCadCall.Run($"læs rørene for {alignmentName}", () =>
+        {
+            PropertySetManager psmPipeline = new(fremDb, PSetDefs.DefinedSets.DriPipelineData);
+            PSetDefs.DriPipelineData pipelineDef = new();
 
-        HashSet<Entity> ents = fremDb.GetFjvEntities(fremTx)
-            .Where(x => psmPipeline.FilterPropetyString(x, pipelineDef.BelongsToAlignment, alignmentName))
-            .ToHashSet();
+            HashSet<Entity> ents = fremDb.GetFjvEntities(fremTx)
+                .Where(x => psmPipeline.FilterPropetyString(x, pipelineDef.BelongsToAlignment, alignmentName))
+                .ToHashSet();
 
-        return ents.Count == 0
-            ? Maybe<IPipelineSizeArrayV2>.None
-            : Maybe.From(PipelineSizeArrayFactory.CreateSizeArray(PipelineV2Factory.Create(ents, alignment)));
-    }
+            return ents.Count == 0
+                ? Maybe<SizeTable>.None
+                : Maybe.From(new SizeTable(PipelineSizeArrayFactory
+                    .CreateSizeArray(PipelineV2Factory.Create(ents, alignment))
+                    .Sizes
+                    .ToList()));
+        });
 }
