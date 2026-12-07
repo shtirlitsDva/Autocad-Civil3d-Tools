@@ -91,11 +91,9 @@ internal static class EnkeltSideChooser
         }
     }
 
-    /// <summary>One side: the view on the station, and the marker while the prompt is open.</summary>
+    /// <summary>One side: the marker while the prompt is open, also when it is asked again.</summary>
     private static Maybe<BlockSite> Ask(Editor editor, Database fremDb, FremtidJob job, Slot.Missing missing)
     {
-        ZoomTo(editor, missing.Normal.Centre);
-
         using Line normal = new(missing.Normal.From, missing.Normal.To) { ColorIndex = MarkerColour };
         using Circle point = new(missing.Normal.Centre, Vector3d.ZAxis, MarkerRadius) { ColorIndex = MarkerColour };
         TransientManager transients = TransientManager.CurrentTransientManager;
@@ -113,9 +111,14 @@ internal static class EnkeltSideChooser
         }
     }
 
-    /// <summary>Asks until the click lands on the asked side's pipe of the pick's alignment; None on Esc.</summary>
+    /// <summary>
+    /// Asks until the click lands on the asked side's pipe of the pick's alignment; None on Esc. Every time it asks,
+    /// the view is on the station first (R2), so a prompt asked again after a pan shows the station too.
+    /// </summary>
     private static Maybe<BlockSite> Prompt(Editor editor, Database fremDb, FremtidJob job, Slot.Missing missing)
     {
+        ZoomTo(editor, missing.Normal.Centre);
+
         PromptPointResult result = editor.GetPoint(new PromptPointOptions(
             $"\nBlokken ligger uden for røret ({missing.Side.Name}) ved st. {missing.Pick.Station:0.###} på " +
             $"{missing.Pick.AlignmentName}. Vælg en placering på {missing.Side.Name}-røret: "));
