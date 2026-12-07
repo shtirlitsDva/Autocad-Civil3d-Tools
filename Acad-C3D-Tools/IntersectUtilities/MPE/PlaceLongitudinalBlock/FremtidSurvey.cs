@@ -129,19 +129,14 @@ internal sealed record FremtidSurvey(
 
     /// <summary>
     /// The sizes of one alignment's pipeline size array, the same construction CREATEOFFSETPROFILES uses; None when
-    /// FV_Fremtid holds no FJV entities for the alignment. Reading BelongsToAlignment attaches property sets, which
-    /// AutoCAD refuses on an entity on a locked layer: that refusal is the failure.
+    /// FV_Fremtid holds no FJV entities for the alignment. The entities are those whose BelongsToAlignment is the
+    /// alignment, read without attaching a set: the ones PropertySetManager.FilterPropetyString picks. A read AutoCAD
+    /// refuses is the failure.
     /// </summary>
     private static Result<Maybe<SizeTable>, AecError> SizesOf(
-        Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName)
-    {
-        PropertySetManager psmPipeline = new(fremDb, PSetDefs.DefinedSets.DriPipelineData);
-        PSetDefs.DriPipelineData pipelineDef = new();
-
-        return fremDb.GetFjvEntities(fremTx)
-            .Traverse(entity => AutoCadCall
-                .Run($"læs {pipelineDef.BelongsToAlignment.Name} på {entity.Handle}", () =>
-                    psmPipeline.FilterPropetyString(entity, pipelineDef.BelongsToAlignment, alignmentName))
+        Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName) =>
+        fremDb.GetFjvEntities(fremTx)
+            .Traverse(entity => EnkeltPipes.BelongsTo(entity, fremTx, alignmentName)
                 .Map(belongs => (Entity: entity, Belongs: belongs)))
             .Map(read => read.Where(x => x.Belongs).Select(x => x.Entity).ToHashSet())
             .Map(ents => ents.Count == 0
@@ -150,5 +145,4 @@ internal sealed record FremtidSurvey(
                     .CreateSizeArray(PipelineV2Factory.Create(ents, alignment))
                     .Sizes
                     .ToList())));
-    }
 }

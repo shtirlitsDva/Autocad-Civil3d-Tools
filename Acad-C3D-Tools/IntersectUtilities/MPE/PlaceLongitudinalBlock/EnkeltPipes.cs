@@ -74,9 +74,9 @@ internal static class EnkeltPipes
                 .Map(closest => new NearPipe(pipe, closest, closest.DistanceHorizontalTo(point))))
             .Map(near => near.Where(pipe => pipe.Distance <= SnapReach).OrderBy(pipe => pipe.Distance).TryFirst());
 
-    /// <summary>Whether the polyline's BelongsToAlignment is the alignment.</summary>
-    internal static Result<bool, AecError> BelongsTo(Polyline pipe, Transaction tx, string alignmentName) =>
-        PropertySetFields.ReadText(pipe, tx, PipelineSet, BelongsToAlignment)
+    /// <summary>Whether the entity's BelongsToAlignment is the alignment; false when it carries none. Attaches no set.</summary>
+    internal static Result<bool, AecError> BelongsTo(Entity entity, Transaction tx, string alignmentName) =>
+        PropertySetFields.ReadText(entity, tx, PipelineSet, BelongsToAlignment)
             .Map((Maybe<string> alignment) => alignment.Match(name => name == alignmentName, () => false));
 
     /// <summary>The plan point at the station and Civil offset (negative to the left).</summary>

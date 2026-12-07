@@ -8,6 +8,7 @@ using CSharpFunctionalExtensions;
 using Norsyn.AecPropertySets;
 
 using Alignment = Autodesk.Civil.DatabaseServices.Alignment;
+using PointNotOnEntityException = Autodesk.Civil.PointNotOnEntityException;
 using Result = CSharpFunctionalExtensions.Result;
 using TransientDrawingMode = Autodesk.AutoCAD.GraphicsInterface.TransientDrawingMode;
 using TransientManager = Autodesk.AutoCAD.GraphicsInterface.TransientManager;
@@ -178,14 +179,29 @@ internal static class EnkeltSideChooser
             $"læs linjeføringen {missing.Pick.AlignmentName} i længdeprofilen",
             () => (Alignment)localTx.GetObject(missing.Pick.AlignmentId, OpenMode.ForRead));
 
-    private static Result<double, AecError> StationAt(Alignment alignment, string alignmentName, Point3d point) =>
-        AutoCadCall.Run($"stationen ved det valgte punkt på {alignmentName}", () =>
+    /// <summary>
+    /// The point's station; a refusal when Civil gives none, as for a point before the alignment's start or past its
+    /// end. Civil's PointNotOnEntityException derives from System.Exception (AeccDbMgd.dll), so AutoCadCall, which
+    /// catches only AutoCAD's exception, cannot convert it.
+    /// </summary>
+    private static Result<double, AecError> StationAt(Alignment alignment, string alignmentName, Point3d point)
+    {
+        double station = 0.0;
+        double offset = 0.0;
+        try
         {
-            double station = 0.0;
-            double offset = 0.0;
-            alignment.StationOffset(point.X, point.Y, ref station, ref offset);
-            return station;
-        });
+            return AutoCadCall
+                .Do(
+                    $"stationen ved det valgte punkt på {alignmentName}",
+                    () => alignment.StationOffset(point.X, point.Y, ref station, ref offset))
+                .Map(() => station);
+        }
+        catch (PointNotOnEntityException)
+        {
+            return Result.Failure<double, AecError>(AecError.Drawing(
+                $"Det valgte punkt ligger før starten eller efter slutningen af {alignmentName}."));
+        }
+    }
 
     /// <summary>Centres the view on the point, with its smaller side <see cref="ZoomWindow"/> across.</summary>
     private static void ZoomTo(Editor editor, Point3d centre)

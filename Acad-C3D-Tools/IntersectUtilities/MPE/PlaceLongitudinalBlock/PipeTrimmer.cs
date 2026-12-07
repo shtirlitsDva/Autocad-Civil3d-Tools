@@ -144,12 +144,12 @@ internal static class PipeTrimmer
                 .Traverse(port => Project(pipe, port))
                 .Map(projections => new Host(pipe, projections))))
             .Map(near => near.Where(host => host.Projections.Any(projection => projection.IsOnPipe)).ToList())
-            .Bind(hosts => KeepOnPipePorts(hosts, ports.Count, alignmentName, side));
+            .Bind(hosts => KeepOnPipePorts(hosts, ports.Count, alignmentName));
     }
 
     /// <summary>Refuses fewer than two on-pipe ports, and keeps only on-pipe ports' projections.</summary>
     private static Result<IReadOnlyList<Host>, AecError> KeepOnPipePorts(
-        IReadOnlyList<Host> hosts, int portCount, string alignmentName, Maybe<PipeSide> side)
+        IReadOnlyList<Host> hosts, int portCount, string alignmentName)
     {
         HashSet<ComponentPort> onPipe = hosts
             .SelectMany(host => host.Projections.Where(projection => projection.IsOnPipe))
@@ -158,10 +158,9 @@ internal static class PipeTrimmer
 
         if (onPipe.Count < 2)
         {
-            string pipe = side.Match(pipeSide => $"en FJV-{pipeSide.Name}-polylinje", () => "en FJV-polylinje");
             return Result.Failure<IReadOnlyList<Host>, AecError>(AecError.Drawing(
                 $"kun {onPipe.Count} af blokkens {portCount} porte ligger på røret " +
-                $"(maks. 0,05 m fra {pipe} på {alignmentName})"));
+                $"(maks. 0,05 m fra en FJV-polylinje på {alignmentName})"));
         }
 
         return Result.Success<IReadOnlyList<Host>, AecError>(hosts
