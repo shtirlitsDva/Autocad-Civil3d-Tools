@@ -30,8 +30,8 @@ internal abstract record StationFind
             onAlignment(this);
     }
 
-    /// <summary>An enkelt station (B1): per side, frem first, where the normal crosses that side's pipe (B2).</summary>
-    internal sealed record Enkelt(LongitudinalBlockPick Pick, IReadOnlyList<SideCrossing> Sides) : StationFind
+    /// <summary>An enkelt station (B1): its normal and, per side, frem first, where it crosses that side's pipe (B2).</summary>
+    internal sealed record Enkelt(LongitudinalBlockPick Pick, StationCrossings Crossings) : StationFind
     {
         public override TOut Match<TOut>(Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt) =>
             enkelt(this);
@@ -96,7 +96,7 @@ internal sealed record FremtidSurvey(
         sizeTable.Match(found => found.Match(table => IsEnkelt(table.At(pick.Station)), () => false), _ => false)
             ? EnkeltPipes
                 .CrossingsAt(fremDb, fremTx, AlignmentOf(pick, localTx), pick.AlignmentName, pick.Station)
-                .Map(sides => (StationFind)new StationFind.Enkelt(pick, sides))
+                .Map(crossings => (StationFind)new StationFind.Enkelt(pick, crossings))
             : Result.Success<StationFind, AecError>(new StationFind.OnAlignment(pick));
 
     /// <summary>The pick's alignment in the længdeprofil; it was resolved from a profile view there, so it exists.</summary>

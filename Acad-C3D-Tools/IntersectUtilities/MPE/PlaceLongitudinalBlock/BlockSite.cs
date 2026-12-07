@@ -22,6 +22,11 @@ internal sealed record BlockSite(
     internal static BlockSite OnCrossing(LongitudinalBlockPick pick, PipeSide side, Point3d point) =>
         new(pick, pick.Station, point, pick.Rotation, Maybe.From(new PipeSite(side, false)));
 
+    /// <summary>The block at a point the user chose on a side's pipe: the station and rotation of that point.</summary>
+    internal static BlockSite OnChosen(
+        LongitudinalBlockPick pick, PipeSide side, Point3d point, double station, double rotation) =>
+        new(pick, station, point, rotation, Maybe.From(new PipeSite(side, true)));
+
     /// <summary>The report's text after the alignment name: the side, and whether it was chosen; empty on the alignment.</summary>
     internal string SideText => Pipe.Match(
         pipe => pipe.Chosen ? $", {pipe.Side.Name}, valgt placering" : $", {pipe.Side.Name}",

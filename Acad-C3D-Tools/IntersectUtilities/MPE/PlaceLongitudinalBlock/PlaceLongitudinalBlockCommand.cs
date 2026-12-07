@@ -30,7 +30,14 @@ public partial class Intersect
     /// At a station whose size is Enkelt (bonded pipes), a block goes on each of the frem and retur pipes of the
     /// alignment, where the alignment's normal at the station crosses them within 2 m (frem first), rotated and sized
     /// as at the station; each block cuts only its own pipe, and its report line names the side ("på 032, frem").
-    /// A side with no pipe there gets no block, only a report line. The report counts blocks, not picks.
+    /// For a side with no pipe there (frem first, then retur, in pick order, all before anything is written)
+    /// FV_Fremtid asks "Blokken ligger uden for røret (frem) ved st. … på …. Vælg en placering på frem-røret:", with
+    /// the view on the station and the alignment point and its normal marked. The click is taken to the nearest FJV
+    /// polyline within 1 m: that side's pipe of the alignment gets the block at the point nearest the click, with
+    /// that point's station, rotation and size, and its line says "valgt placering"; another alignment's pipe, the
+    /// other side or nothing within 1 m is said and asked again. Esc cancels the whole run with nothing written
+    /// ("Annulleret – intet placeret i FV_Fremtid."). The marker goes and the view returns after the prompts. The
+    /// report counts blocks, not picks.
     /// The block is inserted on layer 0-KOMPONENT and sized from the pipe at the station; after that is committed and
     /// FV_Fremtid regenerated (REGEN), the FJV pipe of its alignment is cut at the SIZED block's ports (its MuffeIntern blocks lying at most 0.05 m
     /// from the pipe): the stretch between the two outermost ports is deleted, and across a joint each polyline is

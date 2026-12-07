@@ -23,11 +23,15 @@ namespace IntersectUtilities.MPE.PlaceLongitudinalBlock;
 
 /// <summary>
 /// Writes a job's component blocks into FV_Fremtid. It runs inside PLACELONGITUDINALBLOCKFV, so FV_Fremtid is the
-/// active document, locked by its own command, and everything written is that command's one UNDO step. Nothing
-/// here prompts — every interactive decision was made in the længdeprofil.
+/// active document, locked by its own command, and everything written is that command's one UNDO step. The only
+/// prompts here are those for a side of an enkelt station without a pipe (<see cref="EnkeltSideChooser"/>), all of
+/// them before anything is written; every other decision was made in the længdeprofil.
 /// </summary>
 internal static class FremtidBlockWriter
 {
+    /// <summary>The report of a run the user cancelled at a prompt, printed in FV_Fremtid and in the længdeprofil.</summary>
+    internal const string CancelledReport = "Annulleret – intet placeret i FV_Fremtid.";
+
     internal const string SymbolerPath = @"X:\AutoCAD DRI - 01 Civil 3D\DynBlokke\Symboler.dwg";
     internal const string ComponentLayerName = "0-KOMPONENT";
 
@@ -49,7 +53,8 @@ internal static class FremtidBlockWriter
     /// Reads FV_Fremtid first and writes nothing when that fails (see <see cref="FremtidSurvey"/>). At a station
     /// whose size is Enkelt, a block goes on each of the frem and retur pipes the alignment's normal crosses within
     /// 2 m (frem first), with the picked station's rotation and size; every other station gets one block on the
-    /// alignment, as before. A side with no pipe there gets no block, only a report line. Places and sizes every
+    /// alignment, as before. A side with no pipe there is asked for (<see cref="EnkeltSideChooser"/>), before
+    /// anything is written; Esc there writes nothing and returns <see cref="CancelledReport"/>. Places and sizes every
     /// block in one transaction and commits it; regenerates FV_Fremtid, so AutoCAD brings the sized dynamic blocks
     /// up to date; then, in a second transaction, trims at each sized block's ports, in order, so each trim sees the
     /// previous one. A block on a frem or retur pipe trims only that pipe. Returns the report. A trim the drawing
@@ -63,22 +68,26 @@ internal static class FremtidBlockWriter
     {
         Database db = fremtid.Database;
         return FremtidSurvey.Read(db, job).Match(
-            survey => WriteSurveyed(fremtid, db, job.BlockName, survey),
+            survey => EnkeltSideChooser.Sites(fremtid, job.Profile.Database, survey.Stations).Match(
+                sites => WriteSites(fremtid, db, job.BlockName, sites, survey.SizeTables),
+                () => CancelledReport),
             error => $"Rørene ved de valgte stationer kunne ikke læses ({error.Message}). Intet placeret i FV_Fremtid.");
     }
 
-    private static string WriteSurveyed(Document fremtid, Database db, string blockName, FremtidSurvey survey)
+    private static string WriteSites(
+        Document fremtid,
+        Database db,
+        string blockName,
+        IReadOnlyList<BlockSite> sites,
+        IReadOnlyDictionary<string, Result<Maybe<SizeTable>, AecError>> sizeTables)
     {
-        List<BlockSite> sites = survey.Stations.SelectMany(SitesOf).ToList();
-        List<string> missing = survey.Stations.SelectMany(MissingSides).ToList();
-
         // Must run outside a transaction — UpdatePropertySetDefinition no-ops when one is open.
         PropertySetManager.UpdatePropertySetDefinition(db, PSetDefs.DefinedSets.DriPipelineData);
 
         List<Placed> placed;
         using (Transaction placeTx = db.TransactionManager.StartTransaction())
         {
-            placed = sites.Select(site => Place(db, placeTx, site, blockName, survey.SizeTables)).ToList();
+            placed = sites.Select(site => Place(db, placeTx, site, blockName, sizeTables)).ToList();
             placeTx.Commit();
         }
 
@@ -98,32 +107,9 @@ internal static class FremtidBlockWriter
 
         return string.Join("\n", new[] { $"{blockName} placeret {placed.Count} gang(e) i FV_Fremtid:" }
             .Concat(lines)
-            .Concat(missing)
             .Concat(notes.Choose().Distinct())
             .Append("Husk at gemme FV_Fremtid. Én UNDO i FV_Fremtid fjerner hele placeringen."));
     }
-
-    /// <summary>The blocks of one station: one on the alignment, or one on each pipe the normal crosses.</summary>
-    private static IEnumerable<BlockSite> SitesOf(StationFind station) =>
-        station.Match(
-            onAlignment => new[] { BlockSite.OnAlignment(onAlignment.Pick) },
-            enkelt => enkelt.Sides
-                .Select(side => side.Point.Map(point => BlockSite.OnCrossing(enkelt.Pick, side.Side, point)))
-                .Choose()
-                .ToArray());
-
-    /// <summary>A report line for each side of an enkelt station whose pipe the normal does not cross.</summary>
-    private static IEnumerable<string> MissingSides(StationFind station) =>
-        station.Match(
-            _ => Array.Empty<string>(),
-            enkelt => enkelt.Sides
-                .Select(side => side.Point.Match(
-                    _ => Maybe<string>.None,
-                    () => Maybe.From(
-                        $"  st. {enkelt.Pick.Station:0.###} på {enkelt.Pick.AlignmentName}, {side.Side.Name} — " +
-                        $"intet {side.Side.Name}-rør ved stationen; ingen blok placeret")))
-                .Choose()
-                .ToArray());
 
     /// <summary>
     /// The second transaction: trims at every placed block, in pick order, and queues the changed entities for the

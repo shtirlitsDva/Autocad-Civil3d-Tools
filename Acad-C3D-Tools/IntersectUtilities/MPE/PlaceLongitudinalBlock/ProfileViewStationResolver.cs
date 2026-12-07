@@ -277,7 +277,7 @@ internal static class ProfileViewStationResolver
     /// Returns the direction of increasing station; Symboler component blocks are drawn with their
     /// run along +X, so this orients them along the pipe.
     /// </summary>
-    private static double TangentRotation(Alignment alignment, double station)
+    internal static double TangentRotation(Alignment alignment, double station)
     {
         double behind = Math.Max(alignment.StartingStation, station - TangentDelta);
         double ahead = Math.Min(alignment.EndingStation, station + TangentDelta);
