@@ -45,20 +45,27 @@ internal static class DynamicSizing
         (typeof(ulong), number => (ulong)number),
     ];
 
-    /// <summary>The rows of a table to try, in order, and how the warning names them.</summary>
-    private sealed record Rows(IEnumerable<object> Values, string Description);
+    /// <summary>
+    /// The rows of a table to try, in order, how the warning names them, and whether a refused row is past the
+    /// table's end: so for row numbers (fact sheet bojn-kdlr-vert-v1-table §2), not for the table's own list of
+    /// allowed values, where a refusal is only that value's.
+    /// </summary>
+    private sealed record Rows(IEnumerable<object> Values, string Description, bool EndsAtRefusal);
 
     /// <summary>A row AutoCAD refused, and what it said.</summary>
     private sealed record Refusal(object Row, string Message);
 
-    /// <summary>A search through one table's rows so far: how many were tried, and the row it ended on, if it has.</summary>
-    private sealed record Search(int Tried, Maybe<object> SettledOn, Maybe<Refusal> RefusedOn)
+    /// <summary>
+    /// A search through one table's rows so far: how many rows were set, the row it settled on, if it has, and the
+    /// rows AutoCAD refused.
+    /// </summary>
+    private sealed record Search(int Tried, Maybe<object> SettledOn, IReadOnlyList<Refusal> Refusals)
     {
-        internal static readonly Search Start = new(0, Maybe<object>.None, Maybe<Refusal>.None);
-
-        internal bool Ended => SettledOn.Match(_ => true, () => RefusedOn.Match(_ => true, () => false));
+        internal static readonly Search Start = new(0, Maybe<object>.None, []);
 
         internal bool Settled => SettledOn.Match(_ => true, () => false);
+
+        internal bool Ended(Rows rows) => Settled || (rows.EndsAtRefusal && Refusals.Count > 0);
     }
 
     /// <summary>A dynamic property the catalogue does not set, by its place in the collection, with the value it had.</summary>
@@ -164,8 +171,8 @@ internal static class DynamicSizing
 
     /// <summary>
     /// Sets the table's rows directly, in order, until one gives every value and changes no other dynamic property,
-    /// or AutoCAD refuses one: past the last row of a numbered table that is its end. Otherwise the table goes back
-    /// to the row it held. At most one set per search is refused.
+    /// or AutoCAD refuses a row number: past the last row of a numbered table that is its end. A refused allowed
+    /// value is noted, and the search goes on. Otherwise the table goes back to the row it held.
     /// </summary>
     private static TableOutcome SettleOnRow(
         BlockReference br, string tableName, IReadOnlyList<SizeParameter> wanted, IReadOnlyList<Other> others)
@@ -179,7 +186,7 @@ internal static class DynamicSizing
                 Search search = Search.Start;
                 foreach (object row in rows.Values)
                 {
-                    if (search.Ended)
+                    if (search.Ended(rows))
                     {
                         break;
                     }
@@ -209,11 +216,11 @@ internal static class DynamicSizing
                     ? Maybe.From(row)
                     : Maybe<object>.None,
             },
-            error => done with { RefusedOn = Maybe.From(new Refusal(row, error.Message)) });
+            error => done with { Refusals = [.. done.Refusals, new Refusal(row, error.Message)] });
 
     private static string Unsettled(string tableName, Rows rows, Search search) =>
         $"{tableName}: {search.Tried} rækker afprøvet ({rows.Description}), ingen giver værdierne uden at ændre andet" +
-        search.RefusedOn.Match(refusal => $"; række {refusal.Row} afvist ({refusal.Message})", () => string.Empty);
+        string.Concat(search.Refusals.Select(refusal => $"; række {refusal.Row} afvist ({refusal.Message})"));
 
     /// <summary>The table back on the row it held; a refusal is a note.</summary>
     private static IEnumerable<string> Restore(BlockReference br, string tableName, Maybe<object> held) =>
@@ -240,7 +247,7 @@ internal static class DynamicSizing
                 .Run($"læs rækkerne i {tableName}", () => property.GetAllowedValues().ToList())
                 .Match(
                     allowed => allowed.Count > 0
-                        ? Result.Success<Rows, AecError>(new Rows(allowed, $"{allowed.Count} tilladte værdier"))
+                        ? Result.Success<Rows, AecError>(new Rows(allowed, $"{allowed.Count} tilladte værdier", false))
                         : RowNumbers(held, tableName, "ingen tilladte værdier"),
                     error => RowNumbers(held, tableName, $"tilladte værdier kunne ikke læses: {error.Message}")));
 
@@ -254,7 +261,8 @@ internal static class DynamicSizing
                     $"{tableName} er {value.GetType().Name}, ikke et rækkenummer ({why}); ingen række afprøvet")))
             .Map(entry => new Rows(
                 Enumerable.Range(0, short.MaxValue + 1).Select(entry.From),
-                $"rækkenummer fra 0, {why}"));
+                $"rækkenummer fra 0, {why}",
+                true));
 
     private static bool Reads(BlockReference br, SizeParameter parameter) =>
         ReadText(br, parameter.Name).Match(actual => SameText(actual, parameter.Given), () => false);

@@ -50,11 +50,12 @@ internal static class FremtidBlockWriter
     private sealed record Placed(ObjectId BlockId, string Handle, BlockSite Site, Sizing Sizing);
 
     /// <summary>
-    /// Reads FV_Fremtid first and writes nothing when that fails (see <see cref="FremtidSurvey"/>). At a station
-    /// whose size is Enkelt, a block goes on each of the frem and retur pipes the alignment's normal crosses within
-    /// 2 m (frem first), with the picked station's rotation and size; every other station gets one block on the
-    /// alignment, as before. A side with no pipe there is asked for (<see cref="EnkeltSideChooser"/>), before
-    /// anything is written; Esc there writes nothing and returns <see cref="CancelledReport"/>. Places and sizes every
+    /// Brings the DriPipelineData definition up to date, then reads FV_Fremtid (see <see cref="FremtidSurvey"/>). At
+    /// a station whose size is Enkelt, a block goes on each of the frem and retur pipes the alignment's normal
+    /// crosses within 2 m (frem first), with the picked station's rotation and size; every other station gets one
+    /// block on the alignment, as before. An enkelt station whose crossings AutoCAD refused to read gets nothing, and
+    /// a report line with the reason. A side with no pipe there is asked for (<see cref="EnkeltSideChooser"/>),
+    /// before anything is written; Esc there writes nothing and returns <see cref="CancelledReport"/>. Places and sizes every
     /// block in one transaction and commits it; regenerates FV_Fremtid, so AutoCAD brings the sized dynamic blocks
     /// up to date; then, in a second transaction, trims at each sized block's ports, in order, so each trim sees the
     /// previous one. A block on a frem or retur pipe trims only that pipe. Returns the report. A trim the drawing
@@ -67,11 +68,28 @@ internal static class FremtidBlockWriter
     internal static string Write(Document fremtid, FremtidJob job)
     {
         Database db = fremtid.Database;
-        return FremtidSurvey.Read(db, job).Match(
-            survey => EnkeltSideChooser.Sites(fremtid, job.Profile.Database, survey.Stations).Match(
-                sites => WriteSites(fremtid, db, job.BlockName, sites, survey.SizeTables),
-                () => CancelledReport),
-            error => $"Rørene ved de valgte stationer kunne ikke læses ({error.Message}). Intet placeret i FV_Fremtid.");
+
+        // Before the read, which builds size arrays from DriPipelineData, so it sees the definition the placement saw
+        // before enkelt stations were read first. It writes only when the definition lacks a field. Must run
+        // outside a transaction — UpdatePropertySetDefinition no-ops when one is open.
+        PropertySetManager.UpdatePropertySetDefinition(db, PSetDefs.DefinedSets.DriPipelineData);
+
+        FremtidSurvey survey = FremtidSurvey.Read(db, job);
+        List<string> refused = survey.Stations
+            .Select(station => station.Match(
+                _ => Maybe<string>.None,
+                _ => Maybe<string>.None,
+                refusal => Maybe.From(
+                    $"  st. {refusal.Pick.Station:0.###} på {refusal.Pick.AlignmentName} — intet placeret: " +
+                    $"rørene ved stationen kunne ikke læses ({refusal.Error.Message})")))
+            .Choose()
+            .ToList();
+
+        return EnkeltSideChooser.Sites(fremtid, job, survey.Stations).Match(
+            sites => sites.Count == 0
+                ? string.Join("\n", refused.Prepend($"{job.BlockName} er ikke placeret i FV_Fremtid:"))
+                : WriteSites(fremtid, db, job.BlockName, sites, survey.SizeTables, refused),
+            () => CancelledReport);
     }
 
     private static string WriteSites(
@@ -79,11 +97,9 @@ internal static class FremtidBlockWriter
         Database db,
         string blockName,
         IReadOnlyList<BlockSite> sites,
-        IReadOnlyDictionary<string, Result<Maybe<SizeTable>, AecError>> sizeTables)
+        IReadOnlyDictionary<string, Result<Maybe<SizeTable>, AecError>> sizeTables,
+        IReadOnlyList<string> refused)
     {
-        // Must run outside a transaction — UpdatePropertySetDefinition no-ops when one is open.
-        PropertySetManager.UpdatePropertySetDefinition(db, PSetDefs.DefinedSets.DriPipelineData);
-
         List<Placed> placed;
         using (Transaction placeTx = db.TransactionManager.StartTransaction())
         {
@@ -107,6 +123,7 @@ internal static class FremtidBlockWriter
 
         return string.Join("\n", new[] { $"{blockName} placeret {placed.Count} gang(e) i FV_Fremtid:" }
             .Concat(lines)
+            .Concat(refused)
             .Concat(notes.Choose().Distinct())
             .Append("Husk at gemme FV_Fremtid. Én UNDO i FV_Fremtid fjerner hele placeringen."));
     }
@@ -231,7 +248,11 @@ internal static class FremtidBlockWriter
 
         return sizeTable.Match(
             found => found.Match(
-                table => SizeAs(br, site.Station, table.At(site.Station)),
+                table => table.At(site.Station).Match(
+                    size => SizeAs(br, site.Station, size),
+                    () => Sizing.Unsized(
+                        $"BEMÆRK: kunne ikke bestemme dimension ved st. {site.Station:0.###} — standardværdier.",
+                        $"blokken kunne ikke dimensioneres (ingen dimension ved st. {site.Station:0.###})")),
                 () => Sizing.Unsized(
                     $"BEMÆRK: ingen rør fundet for {site.Pick.AlignmentName} — blokken har standardværdier.",
                     $"blokken kunne ikke dimensioneres (ingen rør fundet for {site.Pick.AlignmentName})")),
@@ -244,13 +265,6 @@ internal static class FremtidBlockWriter
     /// <summary>Sets the block's size parameters to the size at its station.</summary>
     private static Sizing SizeAs(BlockReference br, double station, SizeEntryV2 size)
     {
-        if (size.DN == 0)
-        {
-            return Sizing.Unsized(
-                $"BEMÆRK: kunne ikke bestemme dimension ved st. {station:0.###} — standardværdier.",
-                $"blokken kunne ikke dimensioneres (ingen dimension ved st. {station:0.###})");
-        }
-
         // Frem/Retur are both "Enkelt" as far as a component block is concerned; same normalisation
         // as ComponentData.PipeType.
         PipeTypeEnum type = size.Type is PipeTypeEnum.Frem or PipeTypeEnum.Retur

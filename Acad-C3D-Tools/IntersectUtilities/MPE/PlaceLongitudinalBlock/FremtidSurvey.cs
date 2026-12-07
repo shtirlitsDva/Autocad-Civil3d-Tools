@@ -12,7 +12,6 @@ using IntersectUtilities.UtilsCommon.Enums;
 using Norsyn.AecPropertySets;
 
 using Entity = Autodesk.AutoCAD.DatabaseServices.Entity;
-using Result = CSharpFunctionalExtensions.Result;
 
 namespace IntersectUtilities.MPE.PlaceLongitudinalBlock;
 
@@ -21,20 +20,34 @@ internal abstract record StationFind
 {
     private StationFind() { }
 
-    public abstract TOut Match<TOut>(Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt);
+    public abstract TOut Match<TOut>(
+        Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt, Func<Refused, TOut> refused);
 
     /// <summary>Not an enkelt station (spec #27 B1): one block on the alignment, as before.</summary>
     internal sealed record OnAlignment(LongitudinalBlockPick Pick) : StationFind
     {
-        public override TOut Match<TOut>(Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt) =>
+        public override TOut Match<TOut>(
+            Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt, Func<Refused, TOut> refused) =>
             onAlignment(this);
     }
 
     /// <summary>An enkelt station (B1): its normal and, per side, frem first, where it crosses that side's pipe (B2).</summary>
     internal sealed record Enkelt(LongitudinalBlockPick Pick, StationCrossings Crossings) : StationFind
     {
-        public override TOut Match<TOut>(Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt) =>
+        public override TOut Match<TOut>(
+            Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt, Func<Refused, TOut> refused) =>
             enkelt(this);
+    }
+
+    /// <summary>
+    /// An enkelt station whose crossings AutoCAD refused to read: nothing goes there, and the report says why. The
+    /// other picks go on (ruling on #27).
+    /// </summary>
+    internal sealed record Refused(LongitudinalBlockPick Pick, AecError Error) : StationFind
+    {
+        public override TOut Match<TOut>(
+            Func<OnAlignment, TOut> onAlignment, Func<Enkelt, TOut> enkelt, Func<Refused, TOut> refused) =>
+            refused(this);
     }
 }
 
@@ -44,9 +57,13 @@ internal abstract record StationFind
 /// </summary>
 internal sealed record SizeTable(IReadOnlyList<SizeEntryV2> Sizes)
 {
-    /// <summary>The size in force at the station, as PipelineSizeArrayV2Base.GetSizeAtStation gives it (END stations).</summary>
-    internal SizeEntryV2 At(double station) =>
-        Sizes.TryFirst(entry => station <= entry.EndStation).Match(entry => entry, () => default(SizeEntryV2));
+    /// <summary>
+    /// The size in force at the station, the first entry whose END station is not before it, as
+    /// PipelineSizeArrayV2Base.GetSizeAtStation finds it. None when no entry is, or the entry has no DN: both were
+    /// "no dimension" before (GetSizeAtStation's default has DN 0).
+    /// </summary>
+    internal Maybe<SizeEntryV2> At(double station) =>
+        Sizes.TryFirst(entry => station <= entry.EndStation).Where(entry => entry.DN != 0);
 }
 
 /// <summary>
@@ -61,9 +78,10 @@ internal sealed record FremtidSurvey(
     /// <summary>
     /// Reads in a transaction that is aborted: building a size array attaches property sets to the entities it
     /// reads, and none of that is kept. Only the sizes are kept, copied out. The alignments are read in the
-    /// længdeprofil without a lock, as CREATEOFFSETPROFILES reads them.
+    /// længdeprofil without a lock, as CREATEOFFSETPROFILES reads them. A refusal affects only the alignment or the
+    /// pick it was met at.
     /// </summary>
-    internal static Result<FremtidSurvey, AecError> Read(Database fremDb, FremtidJob job)
+    internal static FremtidSurvey Read(Database fremDb, FremtidJob job)
     {
         using Transaction fremTx = fremDb.TransactionManager.StartTransaction();
         using Transaction localTx = job.Profile.Database.TransactionManager.StartTransaction();
@@ -74,9 +92,9 @@ internal sealed record FremtidSurvey(
                 pick => pick.AlignmentName,
                 pick => SizesOf(fremDb, fremTx, AlignmentOf(pick, localTx), pick.AlignmentName));
 
-        Result<FremtidSurvey, AecError> survey = job.Picks
-            .Traverse(pick => Find(fremDb, fremTx, localTx, pick, sizeTables[pick.AlignmentName]))
-            .Map(stations => new FremtidSurvey(stations, sizeTables));
+        FremtidSurvey survey = new(
+            job.Picks.Select(pick => Find(fremDb, fremTx, localTx, pick, sizeTables[pick.AlignmentName])).ToList(),
+            sizeTables);
 
         localTx.Commit();
         fremTx.Abort();
@@ -87,17 +105,19 @@ internal sealed record FremtidSurvey(
     /// An enkelt station when its size is Enkelt (B1). A station whose sizes could not be read is not enkelt: its
     /// block goes on the alignment, and sizing reports why it could not be sized.
     /// </summary>
-    private static Result<StationFind, AecError> Find(
+    private static StationFind Find(
         Database fremDb,
         Transaction fremTx,
         Transaction localTx,
         LongitudinalBlockPick pick,
         Result<Maybe<SizeTable>, AecError> sizeTable) =>
-        sizeTable.Match(found => found.Match(table => IsEnkelt(table.At(pick.Station)), () => false), _ => false)
+        sizeTable.Match(found => found.Bind(table => table.At(pick.Station)).Match(IsEnkelt, () => false), _ => false)
             ? EnkeltPipes
                 .CrossingsAt(fremDb, fremTx, AlignmentOf(pick, localTx), pick.AlignmentName, pick.Station)
-                .Map(crossings => (StationFind)new StationFind.Enkelt(pick, crossings))
-            : Result.Success<StationFind, AecError>(new StationFind.OnAlignment(pick));
+                .Match(
+                    crossings => (StationFind)new StationFind.Enkelt(pick, crossings),
+                    error => new StationFind.Refused(pick, error))
+            : new StationFind.OnAlignment(pick);
 
     /// <summary>The pick's alignment in the længdeprofil; it was resolved from a profile view there, so it exists.</summary>
     private static Alignment AlignmentOf(LongitudinalBlockPick pick, Transaction localTx) =>
@@ -105,29 +125,30 @@ internal sealed record FremtidSurvey(
 
     /// <summary>B1: the size at the station has system Enkelt; Frem and Retur count as Enkelt, as in the size note.</summary>
     private static bool IsEnkelt(SizeEntryV2 size) =>
-        size.DN != 0 && size.Type is PipeTypeEnum.Enkelt or PipeTypeEnum.Frem or PipeTypeEnum.Retur;
+        size.Type is PipeTypeEnum.Enkelt or PipeTypeEnum.Frem or PipeTypeEnum.Retur;
 
     /// <summary>
     /// The sizes of one alignment's pipeline size array, the same construction CREATEOFFSETPROFILES uses; None when
-    /// FV_Fremtid holds no FJV entities for the alignment. Reading attaches property sets, which AutoCAD refuses on
-    /// an entity on a locked layer: that refusal is the failure.
+    /// FV_Fremtid holds no FJV entities for the alignment. Reading BelongsToAlignment attaches property sets, which
+    /// AutoCAD refuses on an entity on a locked layer: that refusal is the failure.
     /// </summary>
     private static Result<Maybe<SizeTable>, AecError> SizesOf(
-        Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName) =>
-        AutoCadCall.Run($"læs rørene for {alignmentName}", () =>
-        {
-            PropertySetManager psmPipeline = new(fremDb, PSetDefs.DefinedSets.DriPipelineData);
-            PSetDefs.DriPipelineData pipelineDef = new();
+        Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName)
+    {
+        PropertySetManager psmPipeline = new(fremDb, PSetDefs.DefinedSets.DriPipelineData);
+        PSetDefs.DriPipelineData pipelineDef = new();
 
-            HashSet<Entity> ents = fremDb.GetFjvEntities(fremTx)
-                .Where(x => psmPipeline.FilterPropetyString(x, pipelineDef.BelongsToAlignment, alignmentName))
-                .ToHashSet();
-
-            return ents.Count == 0
+        return fremDb.GetFjvEntities(fremTx)
+            .Traverse(entity => AutoCadCall
+                .Run($"læs {pipelineDef.BelongsToAlignment.Name} på {entity.Handle}", () =>
+                    psmPipeline.FilterPropetyString(entity, pipelineDef.BelongsToAlignment, alignmentName))
+                .Map(belongs => (Entity: entity, Belongs: belongs)))
+            .Map(read => read.Where(x => x.Belongs).Select(x => x.Entity).ToHashSet())
+            .Map(ents => ents.Count == 0
                 ? Maybe<SizeTable>.None
                 : Maybe.From(new SizeTable(PipelineSizeArrayFactory
                     .CreateSizeArray(PipelineV2Factory.Create(ents, alignment))
                     .Sizes
-                    .ToList()));
-        });
+                    .ToList())));
+    }
 }

@@ -47,23 +47,14 @@ internal static class EnkeltSideChooser
         }
     }
 
-    /// <summary>The sites chosen so far, or a cancelled run.</summary>
-    private sealed record Chosen(bool Cancelled, IReadOnlyList<BlockSite> Sites)
-    {
-        internal static readonly Chosen Start = new(false, []);
-
-        internal Chosen With(BlockSite site) => this with { Sites = [.. Sites, site] };
-    }
-
     /// <summary>Every block's site, in pick order, frem before retur; None when the user pressed Esc.</summary>
     internal static Maybe<IReadOnlyList<BlockSite>> Sites(
-        Document fremtid, Database localDb, IReadOnlyList<StationFind> stations)
+        Document fremtid, FremtidJob job, IReadOnlyList<StationFind> stations)
     {
         List<Slot> slots = stations.SelectMany(SlotsOf).ToList();
-        Chosen chosen = slots.Any(slot => slot.Match(_ => false, _ => true))
-            ? WithViewKept(fremtid.Editor, () => Choose(fremtid, localDb, slots))
-            : Choose(fremtid, localDb, slots);
-        return chosen.Cancelled ? Maybe<IReadOnlyList<BlockSite>>.None : Maybe.From(chosen.Sites);
+        return slots.Any(slot => slot.Match(_ => false, _ => true))
+            ? WithViewKept(fremtid.Editor, () => Choose(fremtid, job, slots))
+            : Choose(fremtid, job, slots);
     }
 
     private static IEnumerable<Slot> SlotsOf(StationFind station) =>
@@ -73,19 +64,20 @@ internal static class EnkeltSideChooser
                 .Select(side => side.Point.Match(
                     point => (Slot)new Slot.Known(BlockSite.OnCrossing(enkelt.Pick, side.Side, point)),
                     () => new Slot.Missing(enkelt.Pick, side.Side, enkelt.Crossings.Normal)))
-                .ToArray());
+                .ToArray(),
+            refused => Array.Empty<Slot>());
 
-    private static Chosen Choose(Document fremtid, Database localDb, IReadOnlyList<Slot> slots) =>
-        slots.Aggregate(Chosen.Start, (done, slot) => done.Cancelled
-            ? done
-            : slot.Match(
-                known => done.With(known.Site),
-                missing => Ask(fremtid.Editor, fremtid.Database, localDb, missing).Match(
-                    site => done.With(site),
-                    () => done with { Cancelled = true })));
+    /// <summary>The sites, in slot order; after Esc, None, and no further prompt.</summary>
+    private static Maybe<IReadOnlyList<BlockSite>> Choose(Document fremtid, FremtidJob job, IReadOnlyList<Slot> slots) =>
+        slots.Aggregate(
+            Maybe<IReadOnlyList<BlockSite>>.From([]),
+            (chosen, slot) => chosen.Bind(sites => slot.Match(
+                known => Maybe<IReadOnlyList<BlockSite>>.From([.. sites, known.Site]),
+                missing => Ask(fremtid.Editor, fremtid.Database, job, missing)
+                    .Map(site => (IReadOnlyList<BlockSite>)[.. sites, site]))));
 
     /// <summary>Runs the prompts and puts the view back as it was, however they end.</summary>
-    private static Chosen WithViewKept(Editor editor, Func<Chosen> prompts)
+    private static T WithViewKept<T>(Editor editor, Func<T> prompts)
     {
         using ViewTableRecord before = editor.GetCurrentView();
         try
@@ -99,7 +91,7 @@ internal static class EnkeltSideChooser
     }
 
     /// <summary>One side: the view on the station, and the marker while the prompt is open.</summary>
-    private static Maybe<BlockSite> Ask(Editor editor, Database fremDb, Database localDb, Slot.Missing missing)
+    private static Maybe<BlockSite> Ask(Editor editor, Database fremDb, FremtidJob job, Slot.Missing missing)
     {
         ZoomTo(editor, missing.Normal.Centre);
 
@@ -111,7 +103,7 @@ internal static class EnkeltSideChooser
         transients.AddTransient(point, TransientDrawingMode.DirectTopmost, 128, viewports);
         try
         {
-            return Prompt(editor, fremDb, localDb, missing);
+            return Prompt(editor, fremDb, job, missing);
         }
         finally
         {
@@ -121,7 +113,7 @@ internal static class EnkeltSideChooser
     }
 
     /// <summary>Asks until the click lands on the asked side's pipe of the pick's alignment; None on Esc.</summary>
-    private static Maybe<BlockSite> Prompt(Editor editor, Database fremDb, Database localDb, Slot.Missing missing)
+    private static Maybe<BlockSite> Prompt(Editor editor, Database fremDb, FremtidJob job, Slot.Missing missing)
     {
         PromptPointResult result = editor.GetPoint(new PromptPointOptions(
             $"\nBlokken ligger uden for røret ({missing.Side.Name}) ved st. {missing.Pick.Station:0.###} på " +
@@ -129,12 +121,12 @@ internal static class EnkeltSideChooser
 
         // GetPoint answers in the current UCS; the drawing is read in WCS.
         return result.Status == PromptStatus.OK
-            ? Snap(fremDb, localDb, missing, result.Value.TransformBy(editor.CurrentUserCoordinateSystem)).Match(
+            ? Snap(fremDb, job, missing, result.Value.TransformBy(editor.CurrentUserCoordinateSystem)).Match(
                 site => Maybe.From(site),
                 refusal =>
                 {
                     editor.WriteMessage($"\n{refusal.Message}");
-                    return Prompt(editor, fremDb, localDb, missing);
+                    return Prompt(editor, fremDb, job, missing);
                 })
             : Maybe<BlockSite>.None;
     }
@@ -144,11 +136,9 @@ internal static class EnkeltSideChooser
     /// side's pipe of the pick's alignment, the site at the point on it nearest the click; otherwise what to print.
     /// Read in transactions that write nothing.
     /// </summary>
-    private static Result<BlockSite, AecError> Snap(
-        Database fremDb, Database localDb, Slot.Missing missing, Point3d click)
+    private static Result<BlockSite, AecError> Snap(Database fremDb, FremtidJob job, Slot.Missing missing, Point3d click)
     {
         using Transaction fremTx = fremDb.TransactionManager.StartTransaction();
-        using Transaction localTx = localDb.TransactionManager.StartTransaction();
 
         Result<BlockSite, AecError> site = EnkeltPipes.NearestPipe(fremDb, fremTx, click)
             .Bind((Maybe<NearPipe> nearest) => nearest
@@ -159,27 +149,43 @@ internal static class EnkeltSideChooser
                     ? Result.Success<NearPipe, AecError>(near)
                     : Result.Failure<NearPipe, AecError>(AecError.Drawing(
                         $"Røret {near.Pipe.Handle} hører ikke til {missing.Pick.AlignmentName}."))))
-            .Bind(near => SiteAt(localTx, missing, near.Point));
+            .Bind(near => SiteAt(job, missing, near.Point));
 
-        localTx.Commit();
         fremTx.Abort();
         return site;
     }
 
-    /// <summary>The chosen point's own station on the alignment, and the rotation there.</summary>
-    private static Result<BlockSite, AecError> SiteAt(Transaction localTx, Slot.Missing missing, Point3d point)
-    {
-        Alignment alignment = (Alignment)localTx.GetObject(missing.Pick.AlignmentId, OpenMode.ForRead);
-        return AutoCadCall
-            .Run($"stationen ved det valgte punkt på {missing.Pick.AlignmentName}", () =>
+    /// <summary>
+    /// The chosen point's own station on the alignment, and the rotation there. The længdeprofil may have been
+    /// closed, or the alignment erased, while the prompt was open: that is what to print.
+    /// </summary>
+    private static Result<BlockSite, AecError> SiteAt(FremtidJob job, Slot.Missing missing, Point3d point) =>
+        FremtidHandoff.ProfileOf(job)
+            .ToResult(AecError.Drawing("Længdeprofilen, placeringerne blev valgt i, er lukket. Tryk Esc."))
+            .Bind(profile =>
             {
-                double station = 0.0;
-                double offset = 0.0;
-                alignment.StationOffset(point.X, point.Y, ref station, ref offset);
-                return (Station: station, Rotation: ProfileViewStationResolver.TangentRotation(alignment, station));
-            })
-            .Map(at => BlockSite.OnChosen(missing.Pick, missing.Side, point, at.Station, at.Rotation));
-    }
+                using Transaction localTx = profile.Database.TransactionManager.StartTransaction();
+                Result<BlockSite, AecError> site = AlignmentOf(localTx, missing)
+                    .Bind(alignment => StationAt(alignment, missing.Pick.AlignmentName, point)
+                        .Bind(station => EnkeltPipes.RotationAt(alignment, missing.Pick.AlignmentName, station)
+                            .Map(rotation => BlockSite.OnChosen(missing.Pick, missing.Side, point, station, rotation))));
+                localTx.Commit();
+                return site;
+            });
+
+    private static Result<Alignment, AecError> AlignmentOf(Transaction localTx, Slot.Missing missing) =>
+        AutoCadCall.Run(
+            $"læs linjeføringen {missing.Pick.AlignmentName} i længdeprofilen",
+            () => (Alignment)localTx.GetObject(missing.Pick.AlignmentId, OpenMode.ForRead));
+
+    private static Result<double, AecError> StationAt(Alignment alignment, string alignmentName, Point3d point) =>
+        AutoCadCall.Run($"stationen ved det valgte punkt på {alignmentName}", () =>
+        {
+            double station = 0.0;
+            double offset = 0.0;
+            alignment.StationOffset(point.X, point.Y, ref station, ref offset);
+            return station;
+        });
 
     /// <summary>Centres the view on the point, with its smaller side <see cref="ZoomWindow"/> across.</summary>
     private static void ZoomTo(Editor editor, Point3d centre)

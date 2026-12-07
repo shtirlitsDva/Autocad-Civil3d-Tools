@@ -12,6 +12,7 @@ using Norsyn.AecPropertySets;
 
 using AcIntersect = Autodesk.AutoCAD.DatabaseServices.Intersect;
 using Entity = Autodesk.AutoCAD.DatabaseServices.Entity;
+using Result = CSharpFunctionalExtensions.Result;
 
 namespace IntersectUtilities.MPE.PlaceLongitudinalBlock;
 
@@ -69,11 +70,8 @@ internal static class EnkeltPipes
     internal static Result<Maybe<NearPipe>, AecError> NearestPipe(Database db, Transaction tx, Point3d point) =>
         db.GetFjvPipes(tx)
             .Where(pipe => IsNear(pipe, point))
-            .Traverse(pipe => AutoCadCall.Run($"nærmeste punkt på polylinje {pipe.Handle}", () =>
-            {
-                Point3d closest = pipe.GetClosestPointTo(PipeTrimmer.InPlaneOf(pipe, point), false);
-                return new NearPipe(pipe, closest, closest.DistanceHorizontalTo(point));
-            }))
+            .Traverse(pipe => ClosestPoint(pipe, PipeTrimmer.InPlaneOf(pipe, point))
+                .Map(closest => new NearPipe(pipe, closest, closest.DistanceHorizontalTo(point))))
             .Map(near => near.Where(pipe => pipe.Distance <= SnapReach).OrderBy(pipe => pipe.Distance).TryFirst());
 
     /// <summary>Whether the polyline's BelongsToAlignment is the alignment.</summary>
@@ -81,16 +79,49 @@ internal static class EnkeltPipes
         PropertySetFields.ReadText(pipe, tx, PipelineSet, BelongsToAlignment)
             .Map((Maybe<string> alignment) => alignment.Match(name => name == alignmentName, () => false));
 
+    /// <summary>The plan point at the station and Civil offset (negative to the left).</summary>
+    internal static Result<Point3d, AecError> PointAt(
+        Alignment alignment, string alignmentName, double station, double offset) =>
+        AutoCadCall.Run(
+            $"punktet ved st. {station:0.###}, forskudt {offset:0.###} m, på {alignmentName}",
+            () => ProfileViewStationResolver.PointAtStation(alignment, station, offset));
+
+    /// <summary>The block rotation at the station, as <see cref="ProfileViewStationResolver.TangentRotation"/> gives it.</summary>
+    internal static Result<double, AecError> RotationAt(Alignment alignment, string alignmentName, double station)
+    {
+        (double behind, double ahead) = ProfileViewStationResolver.TangentChord(alignment, station);
+        return ahead - behind <= 1e-9
+            ? Result.Success<double, AecError>(0.0)
+            : PointAt(alignment, alignmentName, behind, 0.0)
+                .Bind(from => PointAt(alignment, alignmentName, ahead, 0.0)
+                    .Map(to => ProfileViewStationResolver.RotationAlong(from, to)));
+    }
+
+    private static Result<Point3d, AecError> ClosestPoint(Polyline pipe, Point3d point) =>
+        AutoCadCall.Run($"nærmeste punkt på polylinje {pipe.Handle}", () => pipe.GetClosestPointTo(point, false));
+
+    /// <summary>
+    /// The polyline's extents. AutoCAD gives none (a null Bounds) for an entity without geometry; such a polyline
+    /// can neither be near a point nor reach a normal.
+    /// </summary>
+    private static Maybe<Extents3d> ExtentsOf(Polyline pipe)
+    {
+        Extents3d? bounds = pipe.Bounds;
+        return bounds.AsMaybe();
+    }
+
     private static bool IsNear(Polyline pipe, Point3d point) =>
-        pipe.Bounds is Extents3d box &&
-        point.X >= box.MinPoint.X - SnapReach && point.X <= box.MaxPoint.X + SnapReach &&
-        point.Y >= box.MinPoint.Y - SnapReach && point.Y <= box.MaxPoint.Y + SnapReach;
+        ExtentsOf(pipe).Match(
+            box =>
+                point.X >= box.MinPoint.X - SnapReach && point.X <= box.MaxPoint.X + SnapReach &&
+                point.Y >= box.MinPoint.Y - SnapReach && point.Y <= box.MaxPoint.Y + SnapReach,
+            () => false);
 
     private static Result<StationNormal, AecError> NormalAt(Alignment alignment, string alignmentName, double station) =>
-        AutoCadCall.Run($"normalen ved st. {station:0.###} på {alignmentName}", () => new StationNormal(
-            ProfileViewStationResolver.PointAtStation(alignment, station),
-            ProfileViewStationResolver.PointAtStation(alignment, station, -NormalReach),
-            ProfileViewStationResolver.PointAtStation(alignment, station, NormalReach)));
+        PointAt(alignment, alignmentName, station, 0.0)
+            .Bind(centre => PointAt(alignment, alignmentName, station, -NormalReach)
+                .Bind(from => PointAt(alignment, alignmentName, station, NormalReach)
+                    .Map(to => new StationNormal(centre, from, to))));
 
     /// <summary>The FJV polylines of the alignment whose extents reach the normal.</summary>
     private static Result<IReadOnlyList<Polyline>, AecError> PipesOf(
@@ -104,11 +135,13 @@ internal static class EnkeltPipes
                 .ToList());
 
     private static bool Reaches(Polyline pipe, StationNormal normal) =>
-        pipe.Bounds is Extents3d box &&
-        Math.Max(normal.From.X, normal.To.X) >= box.MinPoint.X &&
-        Math.Min(normal.From.X, normal.To.X) <= box.MaxPoint.X &&
-        Math.Max(normal.From.Y, normal.To.Y) >= box.MinPoint.Y &&
-        Math.Min(normal.From.Y, normal.To.Y) <= box.MaxPoint.Y;
+        ExtentsOf(pipe).Match(
+            box =>
+                Math.Max(normal.From.X, normal.To.X) >= box.MinPoint.X &&
+                Math.Min(normal.From.X, normal.To.X) <= box.MaxPoint.X &&
+                Math.Max(normal.From.Y, normal.To.Y) >= box.MinPoint.Y &&
+                Math.Min(normal.From.Y, normal.To.Y) <= box.MaxPoint.Y,
+            () => false);
 
     private static Result<Maybe<Point3d>, AecError> NearestCrossing(IReadOnlyList<Polyline> pipes, StationNormal normal) =>
         pipes
@@ -119,12 +152,14 @@ internal static class EnkeltPipes
                 .TryFirst());
 
     /// <summary>Where the normal, taken at the polyline's elevation, crosses the polyline.</summary>
-    private static Result<IReadOnlyList<Point3d>, AecError> Crossings(Polyline pipe, StationNormal normal) =>
-        AutoCadCall.Run($"skæring mellem normalen og polylinje {pipe.Handle}", () =>
-        {
-            using Line line = new(PipeTrimmer.InPlaneOf(pipe, normal.From), PipeTrimmer.InPlaneOf(pipe, normal.To));
-            using Point3dCollection points = new();
-            pipe.IntersectWith(line, AcIntersect.OnBothOperands, points, IntPtr.Zero, IntPtr.Zero);
-            return (IReadOnlyList<Point3d>)points.Cast<Point3d>().ToList();
-        });
+    private static Result<IReadOnlyList<Point3d>, AecError> Crossings(Polyline pipe, StationNormal normal)
+    {
+        using Line line = new(PipeTrimmer.InPlaneOf(pipe, normal.From), PipeTrimmer.InPlaneOf(pipe, normal.To));
+        using Point3dCollection points = new();
+        return AutoCadCall
+            .Do(
+                $"skæring mellem normalen og polylinje {pipe.Handle}",
+                () => pipe.IntersectWith(line, AcIntersect.OnBothOperands, points, IntPtr.Zero, IntPtr.Zero))
+            .Map(() => (IReadOnlyList<Point3d>)points.Cast<Point3d>().ToList());
+    }
 }

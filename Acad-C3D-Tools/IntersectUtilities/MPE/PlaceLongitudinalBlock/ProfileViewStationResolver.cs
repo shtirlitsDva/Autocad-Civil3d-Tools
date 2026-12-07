@@ -279,14 +279,24 @@ internal static class ProfileViewStationResolver
     /// </summary>
     internal static double TangentRotation(Alignment alignment, double station)
     {
-        double behind = Math.Max(alignment.StartingStation, station - TangentDelta);
-        double ahead = Math.Min(alignment.EndingStation, station + TangentDelta);
+        (double behind, double ahead) = TangentChord(alignment, station);
         if (ahead - behind <= 1e-9)
         {
             return 0.0;
         }
 
-        Vector3d direction = PointAtStation(alignment, ahead) - PointAtStation(alignment, behind);
+        return RotationAlong(PointAtStation(alignment, behind), PointAtStation(alignment, ahead));
+    }
+
+    /// <summary>The stations of the chord <see cref="TangentRotation"/> reads, clamped to the alignment's ends.</summary>
+    internal static (double Behind, double Ahead) TangentChord(Alignment alignment, double station) =>
+        (Math.Max(alignment.StartingStation, station - TangentDelta),
+         Math.Min(alignment.EndingStation, station + TangentDelta));
+
+    /// <summary>The direction from the point behind to the point ahead; 0 when they coincide.</summary>
+    internal static double RotationAlong(Point3d behind, Point3d ahead)
+    {
+        Vector3d direction = ahead - behind;
         return direction.Length <= 1e-9 ? 0.0 : Math.Atan2(direction.Y, direction.X);
     }
 }
