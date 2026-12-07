@@ -81,9 +81,9 @@ internal static class EnkeltPipes
             .Map((Maybe<string> alignment) => alignment.Match(name => name == alignmentName, () => false));
 
     /// <summary>
-    /// The plan point at the station and Civil offset (negative to the left), at elevation 0. Alignment.PointLocation
-    /// throws Civil's PointNotOnEntityException, which derives from System.Exception, for a station outside the
-    /// alignment (Civil 3D .NET API reference, PointLocation(Double, Double, Double, Double), Exceptions).
+    /// The plan point at the station and Civil offset (negative to the left), at elevation 0. The only exception
+    /// Alignment.PointLocation documents is Civil's PointNotOnEntityException, for a station outside the alignment
+    /// (Civil 3D .NET API reference, PointLocation(Double, Double, Double, Double), Exceptions); only it is caught.
     /// </summary>
     internal static Result<Point3d, AecError> PointAt(
         Alignment alignment, string alignmentName, double station, double offset)
@@ -92,17 +92,15 @@ internal static class EnkeltPipes
         double y = 0.0;
         try
         {
-            return AutoCadCall
-                .Do(
-                    $"punktet ved st. {station:0.###}, forskudt {offset:0.###} m, på {alignmentName}",
-                    () => alignment.PointLocation(station, offset, ref x, ref y))
-                .Map(() => new Point3d(x, y, 0.0));
+            alignment.PointLocation(station, offset, ref x, ref y);
         }
         catch (PointNotOnEntityException)
         {
             return Result.Failure<Point3d, AecError>(AecError.Drawing(
                 $"st. {station:0.###}, forskudt {offset:0.###} m, ligger uden for {alignmentName}"));
         }
+
+        return Result.Success<Point3d, AecError>(new Point3d(x, y, 0.0));
     }
 
     /// <summary>The block rotation at the station, as ProfileViewStationResolver.TangentRotation gives it.</summary>

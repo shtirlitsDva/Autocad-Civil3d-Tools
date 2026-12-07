@@ -181,28 +181,24 @@ internal static class EnkeltSideChooser
 
     /// <summary>
     /// The point's station; a refusal when Civil gives none, as for a point before the alignment's start or past its
-    /// end. Civil's PointNotOnEntityException derives from System.Exception (AeccDbMgd.dll), so AutoCadCall, which
-    /// catches only AutoCAD's exception, cannot convert it.
+    /// end. The only exception Alignment.StationOffset documents is Civil's PointNotOnEntityException (Civil 3D .NET
+    /// API reference, StationOffset(Double, Double, Double, Double), Exceptions); only it is caught.
     /// </summary>
     private static Result<double, AecError> StationAt(Alignment alignment, string alignmentName, Point3d point)
     {
-        double x = point.X;
-        double y = point.Y;
         double station = 0.0;
         double offset = 0.0;
         try
         {
-            return AutoCadCall
-                .Do(
-                    $"stationen ved det valgte punkt på {alignmentName}",
-                    () => alignment.StationOffset(x, y, ref station, ref offset))
-                .Map(() => station);
+            alignment.StationOffset(point.X, point.Y, ref station, ref offset);
         }
         catch (PointNotOnEntityException)
         {
             return Result.Failure<double, AecError>(AecError.Drawing(
                 $"Det valgte punkt ligger før starten eller efter slutningen af {alignmentName}."));
         }
+
+        return Result.Success<double, AecError>(station);
     }
 
     /// <summary>Centres the view on the point, with its smaller side <see cref="ZoomWindow"/> across.</summary>
