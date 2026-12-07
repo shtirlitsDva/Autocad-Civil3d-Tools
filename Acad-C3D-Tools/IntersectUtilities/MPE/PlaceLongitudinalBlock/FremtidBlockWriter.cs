@@ -262,7 +262,6 @@ internal static class FremtidBlockWriter
             .Select(result => result.Match(parameter => parameter, _ => Maybe<SizeParameter>.None))
             .Choose()
             .ToList();
-        List<string> applied = set.Select(parameter => parameter.Label).ToList();
         List<string> failed = results
             .Select(result => result.Match(_ => Maybe<string>.None, error => Maybe.From(error.Message)))
             .Choose()
@@ -273,6 +272,9 @@ internal static class FremtidBlockWriter
         {
             DynamicSizing.Reconcile(br, set).TapError(error => failed.Add(error.Message));
         }
+
+        // Only the values the block holds now, so a failed sizing never lists a value a later set undid.
+        List<string> applied = DynamicSizing.Holding(br, set).Select(parameter => parameter.Label).ToList();
 
         br.AttSync();
 
