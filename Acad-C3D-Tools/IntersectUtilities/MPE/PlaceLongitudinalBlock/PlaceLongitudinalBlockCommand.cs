@@ -27,6 +27,10 @@ public partial class Intersect
     /// file it expects and writes nothing. After the block choice the command hands the placements to
     /// PLACELONGITUDINALBLOCKFV and ends: AutoCAD switches to FV_Fremtid, writes there as FV_Fremtid's own command,
     /// then switches back to the længdeprofil and repeats the report. One UNDO in FV_Fremtid removes the whole run.
+    /// At a station whose size is Enkelt (bonded pipes), a block goes on each of the frem and retur pipes of the
+    /// alignment, where the alignment's normal at the station crosses them within 2 m (frem first), rotated and sized
+    /// as at the station; each block cuts only its own pipe, and its report line names the side ("på 032, frem").
+    /// A side with no pipe there gets no block, only a report line. The report counts blocks, not picks.
     /// The block is inserted on layer 0-KOMPONENT and sized from the pipe at the station; after that is committed and
     /// FV_Fremtid regenerated (REGEN), the FJV pipe of its alignment is cut at the SIZED block's ports (its MuffeIntern blocks lying at most 0.05 m
     /// from the pipe): the stretch between the two outermost ports is deleted, and across a joint each polyline is
@@ -34,10 +38,12 @@ public partial class Intersect
     /// FJV_fremtid Length becomes each piece's own length, and DriGraph ConnectedEntities links the pieces' cut ends
     /// to the block and moves the pipe's other links to the piece that holds them. The report line gives the length
     /// cut out of each polyline ("0,134 m skåret"). With fewer than two ports on the pipe (end cap, plan bend,
-    /// bonded pipes, no pipe at the station) the pipe is left alone and the placement's report line ends with
+    /// no pipe at the station) the pipe is left alone and the placement's report line ends with
     /// "rør ikke trimmet:" and the reason. A block that could not be sized (its VERSION missing from the catalogue,
     /// no pipe or no size at the station, or a size parameter the block lacks or AutoCAD refuses) stays placed at its
-    /// defaults and its pipe is not cut: "rør ikke trimmet: blokken kunne ikke dimensioneres (…)". A block without
+    /// defaults and its pipe is not cut: "rør ikke trimmet: blokken kunne ikke dimensioneres (…)". A size value the
+    /// block does not hold after sizing (a block table can move a value set earlier) is a warning on its line,
+    /// "ADVARSEL: blokken holder ikke alle værdier (…)", and the block is still cut. A block without
     /// size parameters (fixed geometry) is cut as it is. In Multiple mode all blocks are placed first, then each trims the pipe as
     /// the previous one left it. No welds are generated. FV_Fremtid is not saved.
     /// </summary>

@@ -19,7 +19,8 @@ public partial class Intersect
     /// <summary>
     /// The FV_Fremtid half of PLACELONGITUDINALBLOCK, which starts it: AutoCAD runs it inside FV_Fremtid once
     /// PLACELONGITUDINALBLOCK has ended, so FV_Fremtid is the active document, locked by this command, and everything
-    /// written is one UNDO step there. It places and sizes the blocks in one transaction and commits it, runs REGEN
+    /// written is one UNDO step there. It first reads FV_Fremtid for each station's size and, at an enkelt station,
+    /// its frem and retur pipes, and writes nothing if that read fails. It places and sizes the blocks in one transaction and commits it, runs REGEN
     /// as a nested command so AutoCAD brings the sized dynamic blocks up to date, then trims the pipe at each sized
     /// block's ports in a second transaction (see PLACELONGITUDINALBLOCK for the trim rules); if AutoCAD refuses the
     /// REGEN, no pipe is trimmed and each report line says why. It

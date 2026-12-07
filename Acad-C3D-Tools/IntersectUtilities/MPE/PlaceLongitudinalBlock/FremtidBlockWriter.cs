@@ -43,21 +43,34 @@ internal static class FremtidBlockWriter
     }
 
     /// <summary>A block written by the first transaction, with what sizing did, waiting for the trim.</summary>
-    private sealed record Placed(ObjectId BlockId, string Handle, LongitudinalBlockPick Pick, Sizing Sizing);
+    private sealed record Placed(ObjectId BlockId, string Handle, BlockSite Site, Sizing Sizing);
 
     /// <summary>
-    /// Places and sizes every block of the job in one transaction and commits it; regenerates FV_Fremtid, so AutoCAD
-    /// brings the sized dynamic blocks up to date; then, in a second transaction, trims the pipe at each sized
-    /// block's ports, in pick order, so each trim sees the previous one. Returns the report. A trim the drawing
+    /// Reads FV_Fremtid first and writes nothing when that fails (see <see cref="FremtidSurvey"/>). At a station
+    /// whose size is Enkelt, a block goes on each of the frem and retur pipes the alignment's normal crosses within
+    /// 2 m (frem first), with the picked station's rotation and size; every other station gets one block on the
+    /// alignment, as before. A side with no pipe there gets no block, only a report line. Places and sizes every
+    /// block in one transaction and commits it; regenerates FV_Fremtid, so AutoCAD brings the sized dynamic blocks
+    /// up to date; then, in a second transaction, trims at each sized block's ports, in order, so each trim sees the
+    /// previous one. A block on a frem or retur pipe trims only that pipe. Returns the report. A trim the drawing
     /// refuses is a report line, not a failure; a REGEN AutoCAD refuses leaves every pipe untrimmed, with the
     /// reason. Anything thrown here is a defect: it leaves the transaction it hits uncommitted, keeps what was
     /// written before (the property-set definition update, and after the first commit the imported block
-    /// definition, the layer, the property sets the size lookup attached and the placed blocks), and passes to the
-    /// command's guard. One UNDO in FV_Fremtid removes all of it.
+    /// definition, the layer and the placed blocks), and passes to the command's guard. One UNDO in FV_Fremtid
+    /// removes all of it.
     /// </summary>
     internal static string Write(Document fremtid, FremtidJob job)
     {
         Database db = fremtid.Database;
+        return FremtidSurvey.Read(db, job).Match(
+            survey => WriteSurveyed(fremtid, db, job.BlockName, survey),
+            error => $"Rørene ved de valgte stationer kunne ikke læses ({error.Message}). Intet placeret i FV_Fremtid.");
+    }
+
+    private static string WriteSurveyed(Document fremtid, Database db, string blockName, FremtidSurvey survey)
+    {
+        List<BlockSite> sites = survey.Stations.SelectMany(SitesOf).ToList();
+        List<string> missing = survey.Stations.SelectMany(MissingSides).ToList();
 
         // Must run outside a transaction — UpdatePropertySetDefinition no-ops when one is open.
         PropertySetManager.UpdatePropertySetDefinition(db, PSetDefs.DefinedSets.DriPipelineData);
@@ -65,7 +78,7 @@ internal static class FremtidBlockWriter
         List<Placed> placed;
         using (Transaction placeTx = db.TransactionManager.StartTransaction())
         {
-            placed = PlaceAll(db, placeTx, job);
+            placed = sites.Select(site => Place(db, placeTx, site, blockName, survey.SizeArrays)).ToList();
             placeTx.Commit();
         }
 
@@ -83,11 +96,34 @@ internal static class FremtidBlockWriter
         notes.Add(Redraw("FlushGraphics", () => fremtid.TransactionManager.FlushGraphics()));
         notes.Add(Redraw("UpdateScreen", () => fremtid.Editor.UpdateScreen()));
 
-        return string.Join("\n", new[] { $"{job.BlockName} placeret {job.Picks.Count} gang(e) i FV_Fremtid:" }
+        return string.Join("\n", new[] { $"{blockName} placeret {placed.Count} gang(e) i FV_Fremtid:" }
             .Concat(lines)
+            .Concat(missing)
             .Concat(notes.Choose().Distinct())
             .Append("Husk at gemme FV_Fremtid. Én UNDO i FV_Fremtid fjerner hele placeringen."));
     }
+
+    /// <summary>The blocks of one station: one on the alignment, or one on each pipe the normal crosses.</summary>
+    private static IEnumerable<BlockSite> SitesOf(StationFind station) =>
+        station.Match(
+            onAlignment => new[] { BlockSite.OnAlignment(onAlignment.Pick) },
+            enkelt => enkelt.Sides
+                .Select(side => side.Point.Map(point => BlockSite.OnCrossing(enkelt.Pick, side.Side, point)))
+                .Choose()
+                .ToArray());
+
+    /// <summary>A report line for each side of an enkelt station whose pipe the normal does not cross.</summary>
+    private static IEnumerable<string> MissingSides(StationFind station) =>
+        station.Match(
+            _ => Array.Empty<string>(),
+            enkelt => enkelt.Sides
+                .Select(side => side.Point.Match(
+                    _ => Maybe<string>.None,
+                    () => Maybe.From(
+                        $"  st. {enkelt.Pick.Station:0.###} på {enkelt.Pick.AlignmentName}, {side.Side.Name} — " +
+                        $"intet {side.Side.Name}-rør ved stationen; ingen blok placeret")))
+                .Choose()
+                .ToArray());
 
     /// <summary>
     /// The second transaction: trims at every placed block, in pick order, and queues the changed entities for the
@@ -110,25 +146,15 @@ internal static class FremtidBlockWriter
             error => Maybe.From($"BEMÆRK: skærmen er måske ikke opdateret ({error.Message}) — brug REGEN."));
 
     /// <summary>
-    /// Inserts and sizes every block and stamps BelongsToAlignment. The pipeline size array is cached per
-    /// alignment: building it walks all FJV entities on that alignment, so re-deriving it for each click would be
-    /// pure waste when placing several components along the same pipe.
+    /// Inserts and sizes one block and stamps BelongsToAlignment. The size comes from the alignment's pipeline
+    /// size array, built once per alignment by the read pass.
     /// </summary>
-    private static List<Placed> PlaceAll(Database db, Transaction tx, FremtidJob job)
-    {
-        Dictionary<string, IPipelineSizeArrayV2?> sizeArrays = [];
-        return job.Picks
-            .Select(pick => Place(db, tx, job.Profile.Database, pick, job.BlockName, sizeArrays))
-            .ToList();
-    }
-
     private static Placed Place(
         Database db,
         Transaction tx,
-        Database localDb,
-        LongitudinalBlockPick pick,
+        BlockSite site,
         string blockName,
-        Dictionary<string, IPipelineSizeArrayV2?> sizeArrays)
+        IReadOnlyDictionary<string, Maybe<IPipelineSizeArrayV2>> sizeArrays)
     {
         db.CheckOrCreateLayer(ComponentLayerName, 0);
 
@@ -143,16 +169,16 @@ internal static class FremtidBlockWriter
                 $"men kunne ikke hentes fra Symboler.dwg: {exception.Message}");
         }
 
-        BlockReference br = db.CreateBlockWithAttributes(blockName, pick.PlanPoint, pick.Rotation);
+        BlockReference br = db.CreateBlockWithAttributes(blockName, site.Point, site.Rotation);
         br.Layer = ComponentLayerName;
 
-        Sizing sizing = SizeAtStation(db, tx, localDb, br, pick, sizeArrays);
+        Sizing sizing = SizeAtStation(br, site, sizeArrays[site.Pick.AlignmentName]);
 
         PropertySetManager psmPipeline = new(db, PSetDefs.DefinedSets.DriPipelineData);
         PSetDefs.DriPipelineData pipelineDef = new();
-        psmPipeline.WritePropertyString(br, pipelineDef.BelongsToAlignment, pick.AlignmentName);
+        psmPipeline.WritePropertyString(br, pipelineDef.BelongsToAlignment, site.Pick.AlignmentName);
 
-        return new Placed(br.ObjectId, br.Handle.ToString(), pick, sizing);
+        return new Placed(br.ObjectId, br.Handle.ToString(), site, sizing);
     }
 
     /// <summary>
@@ -167,7 +193,7 @@ internal static class FremtidBlockWriter
 
         string trimNote = placed.Sizing.NotCutBecause.Match(
             reason => $"rør ikke trimmet: {reason}",
-            () => PipeTrimmer.Trim(db, tx, br, placed.Pick.AlignmentName, graph).Match(
+            () => PipeTrimmer.Trim(db, tx, br, placed.Site.Pick.AlignmentName, placed.Site.Pipe.Map(pipe => pipe.Side), graph).Match(
                 trimmed => $"rør trimmet: {trimmed}",
                 error => $"rør ikke trimmet: {error.Message}"));
 
@@ -178,7 +204,7 @@ internal static class FremtidBlockWriter
     }
 
     private static string Line(Placed placed, string trimNote) =>
-        $"  st. {placed.Pick.Station:0.###} på {placed.Pick.AlignmentName} (handle {placed.Handle}) — " +
+        $"  st. {placed.Site.Station:0.###} på {placed.Site.Pick.AlignmentName}{placed.Site.SideText} (handle {placed.Handle}) — " +
         $"{placed.Sizing.Note} — {trimNote}";
 
     /// <summary>
@@ -202,13 +228,7 @@ internal static class FremtidBlockWriter
     /// every size set was accepted is sized, even when a value does not read back as given; the line
     /// then warns, naming the parameter, the value it holds and the value given.
     /// </summary>
-    private static Sizing SizeAtStation(
-        Database fremDb,
-        Transaction fremTx,
-        Database localDb,
-        BlockReference br,
-        LongitudinalBlockPick pick,
-        Dictionary<string, IPipelineSizeArrayV2?> sizeArrays)
+    private static Sizing SizeAtStation(BlockReference br, BlockSite site, Maybe<IPipelineSizeArrayV2> sizeArray)
     {
         // A definition already present in FV_Fremtid is never refreshed — CheckOrImportBlockRecord
         // imports only when the name is ABSENT — so a drawing carrying an older VERSION of the block
@@ -223,26 +243,21 @@ internal static class FremtidBlockWriter
                 $"blokken kunne ikke dimensioneres (VERSION '{blockVersion}' findes ikke i kataloget)");
         }
 
-        if (!sizeArrays.TryGetValue(pick.AlignmentName, out IPipelineSizeArrayV2? sizeArray))
-        {
-            sizeArray = BuildSizeArray(fremDb, fremTx, localDb, pick);
-            sizeArrays[pick.AlignmentName] = sizeArray;
-        }
+        return sizeArray.Match(
+            array => SizeAs(br, site.Station, array.GetSizeAtStation(site.Station)),
+            () => Sizing.Unsized(
+                $"BEMÆRK: ingen rør fundet for {site.Pick.AlignmentName} — blokken har standardværdier.",
+                $"blokken kunne ikke dimensioneres (ingen rør fundet for {site.Pick.AlignmentName})"));
+    }
 
-        if (sizeArray is null)
-        {
-            return Sizing.Unsized(
-                $"BEMÆRK: ingen rør fundet for {pick.AlignmentName} — blokken har standardværdier.",
-                $"blokken kunne ikke dimensioneres (ingen rør fundet for {pick.AlignmentName})");
-        }
-
-        SizeEntryV2 size = sizeArray.GetSizeAtStation(pick.Station);
-
+    /// <summary>Sets the block's size parameters to the size at its station.</summary>
+    private static Sizing SizeAs(BlockReference br, double station, SizeEntryV2 size)
+    {
         if (size.DN == 0)
         {
             return Sizing.Unsized(
-                $"BEMÆRK: kunne ikke bestemme dimension ved st. {pick.Station:0.###} — standardværdier.",
-                $"blokken kunne ikke dimensioneres (ingen dimension ved st. {pick.Station:0.###})");
+                $"BEMÆRK: kunne ikke bestemme dimension ved st. {station:0.###} — standardværdier.",
+                $"blokken kunne ikke dimensioneres (ingen dimension ved st. {station:0.###})");
         }
 
         // Frem/Retur are both "Enkelt" as far as a component block is concerned; same normalisation
@@ -284,49 +299,17 @@ internal static class FremtidBlockWriter
         {
             string reasons = string.Join("; ", failed);
             return Sizing.Unsized(
-                $"ADVARSEL: dimensioneringen ved st. {pick.Station:0.###} fejlede ({reasons})" +
+                $"ADVARSEL: dimensioneringen ved st. {station:0.###} fejlede ({reasons})" +
                 (applied.Count > 0 ? $"; sat: {string.Join(" ", applied)}." : "."),
                 $"blokken kunne ikke dimensioneres ({reasons})");
         }
 
         return Sizing.Sized(set.Count == 0
             ? $"BEMÆRK: {br.RealName()} har ingen dimensionsparametre at sætte " +
-              $"(st. {pick.Station:0.###} er DN{size.DN} {size.System} {type} {size.Series})."
-            : $"Sat fra dimensionsarray ved st. {pick.Station:0.###}: " +
+              $"(st. {station:0.###} er DN{size.DN} {size.System} {type} {size.Series})."
+            : $"Sat fra dimensionsarray ved st. {station:0.###}: " +
               $"{(applied.Count > 0 ? string.Join(" ", applied) : "ingen af værdierne holder")}." +
               warning.Match(reasons => $" ADVARSEL: blokken holder ikke alle værdier ({reasons}).", () => string.Empty));
-    }
-
-    /// <summary>
-    /// Builds the pipeline size array for one alignment, or null when the plan drawing holds no FJV
-    /// entities for it. Entities come from FV_Fremtid, the alignment from the længdeprofil drawing,
-    /// read without a lock — the same cross-database pairing CREATEOFFSETPROFILES uses. It runs here,
-    /// inside FV_Fremtid's command, because reading the entities attaches property sets to them.
-    /// </summary>
-    private static IPipelineSizeArrayV2? BuildSizeArray(
-        Database fremDb,
-        Transaction fremTx,
-        Database localDb,
-        LongitudinalBlockPick pick)
-    {
-        PropertySetManager psmPipeline = new(fremDb, PSetDefs.DefinedSets.DriPipelineData);
-        PSetDefs.DriPipelineData pipelineDef = new();
-
-        HashSet<Entity> ents = fremDb.GetFjvEntities(fremTx)
-            .Where(x => psmPipeline.FilterPropetyString(x, pipelineDef.BelongsToAlignment, pick.AlignmentName))
-            .ToHashSet();
-
-        if (ents.Count == 0)
-        {
-            return null;
-        }
-
-        using Transaction localTx = localDb.TransactionManager.StartTransaction();
-        Alignment alignment = pick.AlignmentId.Go<Alignment>(localTx);
-        IPipelineV2 pipeline = PipelineV2Factory.Create(ents, alignment);
-        IPipelineSizeArrayV2 sizeArray = PipelineSizeArrayFactory.CreateSizeArray(pipeline);
-        localTx.Commit();
-        return sizeArray;
     }
 
     /// <summary>
