@@ -198,7 +198,9 @@ internal static class FremtidBlockWriter
     /// uses — so the size is the one in force AT THE STATION, correct across size changes rather than
     /// merely whatever polyline happens to be nearest. A block that could not be sized stays placed at
     /// its defaults for the user to correct in plan, and is not cut: its default ports are not the
-    /// sized block's. A block without size parameters (fixed geometry) is sized as it is.
+    /// sized block's. A block without size parameters (fixed geometry) is sized as it is. A block whose
+    /// every size set was accepted is sized, even when a value does not read back as given; the line
+    /// then warns, naming the parameter, the value it holds and the value given.
     /// </summary>
     private static Sizing SizeAtStation(
         Database fremDb,
@@ -267,13 +269,13 @@ internal static class FremtidBlockWriter
             .Choose()
             .ToList();
 
-        // A table-driven block can leave an earlier value changed by a later set; the values must all hold.
-        if (failed.Count == 0)
-        {
-            DynamicSizing.Reconcile(br, set).TapError(error => failed.Add(error.Message));
-        }
+        // A table-driven block can leave an earlier value changed by a later set. When every set was accepted the
+        // block counts as sized and is cut (owner's ruling on #27); a value that does not hold is a warning.
+        Maybe<string> warning = failed.Count == 0
+            ? DynamicSizing.Reconcile(br, set).Match(() => Maybe<string>.None, error => Maybe.From(error.Message))
+            : Maybe<string>.None;
 
-        // Only the values the block holds now, so a failed sizing never lists a value a later set undid.
+        // Only the values the block holds now, so a line never lists a value a later set undid.
         List<string> applied = DynamicSizing.Holding(br, set).Select(parameter => parameter.Label).ToList();
 
         br.AttSync();
@@ -287,10 +289,12 @@ internal static class FremtidBlockWriter
                 $"blokken kunne ikke dimensioneres ({reasons})");
         }
 
-        return Sizing.Sized(applied.Count == 0
+        return Sizing.Sized(set.Count == 0
             ? $"BEMÆRK: {br.RealName()} har ingen dimensionsparametre at sætte " +
               $"(st. {pick.Station:0.###} er DN{size.DN} {size.System} {type} {size.Series})."
-            : $"Sat fra dimensionsarray ved st. {pick.Station:0.###}: {string.Join(" ", applied)}.");
+            : $"Sat fra dimensionsarray ved st. {pick.Station:0.###}: " +
+              $"{(applied.Count > 0 ? string.Join(" ", applied) : "ingen af værdierne holder")}." +
+              warning.Match(reasons => $" ADVARSEL: blokken holder ikke alle værdier ({reasons}).", () => string.Empty));
     }
 
     /// <summary>
