@@ -75,6 +75,8 @@ internal sealed record FremtidSurvey(
     IReadOnlyList<StationFind> Stations,
     IReadOnlyDictionary<string, Result<Maybe<SizeTable>, AecError>> SizeTables)
 {
+    private static readonly string GraphSet = PSetDefs.DefinedSets.DriGraph.ToString();
+
     /// <summary>
     /// Reads in a transaction that is aborted: building a size array attaches property sets to the entities it
     /// reads, and none of that is kept. Only the sizes are kept, copied out. The alignments are read in the
@@ -131,7 +133,7 @@ internal sealed record FremtidSurvey(
     /// The sizes of one alignment's pipeline size array, the same construction CREATEOFFSETPROFILES uses; None when
     /// FV_Fremtid holds no FJV entities for the alignment. The entities are those whose BelongsToAlignment is the
     /// alignment, read without attaching a set: the ones PropertySetManager.FilterPropetyString picks. A read AutoCAD
-    /// refuses is the failure.
+    /// refuses is the failure, and so is an entity the build would have to write to (see <see cref="Buildable"/>).
     /// </summary>
     private static Result<Maybe<SizeTable>, AecError> SizesOf(
         Database fremDb, Transaction fremTx, Alignment alignment, string alignmentName) =>
@@ -139,10 +141,28 @@ internal sealed record FremtidSurvey(
             .Traverse(entity => EnkeltPipes.BelongsTo(entity, fremTx, alignmentName)
                 .Map(belongs => (Entity: entity, Belongs: belongs)))
             .Map(read => read.Where(x => x.Belongs).Select(x => x.Entity).ToHashSet())
+            .Bind(ents => ents.Each(entity => Buildable(entity, fremTx)).Map(() => ents))
             .Map(ents => ents.Count == 0
                 ? Maybe<SizeTable>.None
                 : Maybe.From(new SizeTable(PipelineSizeArrayFactory
                     .CreateSizeArray(PipelineV2Factory.Create(ents, alignment))
                     .Sizes
                     .ToList())));
+
+    /// <summary>
+    /// Refuses an entity the size-array build would have to write to. The build reads DriGraph's ConnectedEntities on
+    /// each of its entities (EntityCollection.ReadConnection), and PropertySetManager attaches DriGraph to an entity
+    /// that does not carry it; AutoCAD refuses that on a locked layer. Nothing else in the build writes to an entity.
+    /// Read only, so an array built at 40187323 is built the same.
+    /// </summary>
+    private static UnitResult<AecError> Buildable(Entity entity, Transaction tx) =>
+        PropertySetFields.Carries(entity, tx, GraphSet)
+            .Bind(carries => carries
+                ? UnitResult.Success<AecError>()
+                : AutoCadCall
+                    .Run($"læs laget for {entity.Handle}", () => PipeTrimmer.LockedLayer(entity, tx))
+                    .Bind((Maybe<string> locked) => locked.Match(
+                        layer => UnitResult.Failure(AecError.Drawing(
+                            $"{entity.Handle} har intet {GraphSet} og ligger på det låste lag {layer}")),
+                        () => UnitResult.Success<AecError>())));
 }

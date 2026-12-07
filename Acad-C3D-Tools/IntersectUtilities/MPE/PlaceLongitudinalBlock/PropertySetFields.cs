@@ -29,6 +29,12 @@ internal static class PropertySetFields
                 .Bind(field => Maybe.From(field.Set.GetAt(field.Id)))
                 .Map(value => $"{value}"));
 
+    /// <summary>Whether the entity carries a set of the definition named.</summary>
+    internal static Result<bool, AecError> Carries(Entity entity, Transaction tx, string setName) =>
+        AutoCadCall.Run(
+            $"læs egenskabssæt på {entity.Handle}",
+            () => Sets(entity, tx).Any(set => set.PropertySetDefinitionName == setName));
+
     /// <summary>
     /// Whether a value is to be written to the property: true when the entity carries it as a manual property
     /// that takes a value of <paramref name="type"/>; false when it does not carry it or it is automatic; a refusal

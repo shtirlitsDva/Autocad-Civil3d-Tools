@@ -237,13 +237,21 @@ internal static class FremtidBlockWriter
         // imports only when the name is ABSENT — so a drawing carrying an older VERSION of the block
         // resolves every catalogue lookup to "" and lands on its defaults. Say that, rather than the
         // generic "no parameters to set" note it would otherwise produce.
+        Maybe<string> unread = sizeTable.Match(_ => Maybe<string>.None, error => Maybe.From(error.Message));
+
         if (!CatalogueHasRowForVersion(br, out string blockVersion))
         {
+            // A refused size read is reported as well, so the line names both things to correct.
             return Sizing.Unsized(
                 $"ADVARSEL: blokdefinitionen '{br.RealName()}' i FV_Fremtid har VERSION " +
                 $"'{blockVersion}', som ikke findes i FJV Dynamiske Komponenter.csv — INGEN " +
-                $"dimensioner er sat. Opdatér blokken i FV_Fremtid fra Symboler.dwg.",
-                $"blokken kunne ikke dimensioneres (VERSION '{blockVersion}' findes ikke i kataloget)");
+                $"dimensioner er sat. Opdatér blokken i FV_Fremtid fra Symboler.dwg." +
+                unread.Match(
+                    message => $" ADVARSEL: rørene for {site.Pick.AlignmentName} kunne ikke læses ({message}).",
+                    () => string.Empty),
+                $"blokken kunne ikke dimensioneres (VERSION '{blockVersion}' findes ikke i kataloget" +
+                unread.Match(message => $"; rørene kunne ikke læses: {message}", () => string.Empty) +
+                ")");
         }
 
         return sizeTable.Match(
