@@ -180,15 +180,17 @@ public partial class Intersect
     {
         // PDDRAW reads the state's pair once and holds its own from then on, so a choice made in
         // the Tegn window while a prompt waits does not mix with the answers. Each answer goes
-        // into the state and the window at once.
+        // into the state and the window at once. The one exception is the system answer: like
+        // any change of system, it keeps the state's DN (picked in the window while "Vælg
+        // system" waited) when the answered system has it, and then no DN is asked for.
         Maybe<int> heldDn = state.ActiveDn;
         return state.ActiveSystem
             .Match(
                 active => Maybe.From((System: active, Dn: heldDn)),
                 () => PromptSystemDE(editor).Map(chosen =>
                 {
-                    ShowSystemDE(state, chosen, Maybe<int>.None);
-                    return (System: chosen, Dn: Maybe<int>.None);
+                    ShowSystemDE(state, chosen, state.ActiveDn);
+                    return (System: chosen, Dn: state.ActiveDn);
                 }))
             .Bind(size => size.Dn.Match(
                 dn => Maybe.From((size.System, Dn: dn)),

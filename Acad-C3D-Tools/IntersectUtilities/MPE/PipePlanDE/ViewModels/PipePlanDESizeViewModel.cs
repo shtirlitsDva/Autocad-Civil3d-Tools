@@ -19,9 +19,11 @@ internal sealed partial class PipePlanDESizeViewModel : PipePlanDEStatusViewMode
     private Maybe<PipePlanDEState> _state = Maybe<PipePlanDEState>.None;
     private bool _suppressSelectionSideEffects;
 
+    private const string NothingChosen = "Vælg system og dimension, og kør PDDRAW.";
+
     public PipePlanDESizeViewModel()
     {
-        Status = "Vælg system og dimension, og kør PDDRAW.";
+        Status = NothingChosen;
     }
 
     public IReadOnlyList<PipePlanDESystem> Systems { get; } = PipePlanDESystem.All;
@@ -44,7 +46,18 @@ internal sealed partial class PipePlanDESizeViewModel : PipePlanDEStatusViewMode
     {
         _state = Maybe.From(state);
         RestoreSelectionFromState();
+        ShowStateStatus(state);
     }
+
+    // The status says what the state holds: nothing, a system, or a system and its DN.
+    private void ShowStateStatus(PipePlanDEState state) =>
+        state.ActiveSystem.Match(
+            system => SetStatus(
+                state.ActiveDn.Match(
+                    dn => $"Aktivt system: {system.Name}, DN {dn}. Kør PDDRAW.",
+                    () => $"Aktivt system: {system.Name}. Vælg en dimension."),
+                PipePlanStatusKind.Ok),
+            () => SetStatus(NothingChosen, PipePlanStatusKind.Info));
 
     public override void Reload() => RestoreSelectionFromState();
 
@@ -76,11 +89,7 @@ internal sealed partial class PipePlanDESizeViewModel : PipePlanDEStatusViewMode
                 {
                     state.ChooseSystem(system, state.ActiveDn);
                     RestoreSelectionFromState();
-                    SetStatus(
-                        state.ActiveDn.Match(
-                            dn => $"Aktivt system: {system.Name}, DN {dn}. Kør PDDRAW.",
-                            () => $"Aktivt system: {system.Name}. Vælg en dimension."),
-                        PipePlanStatusKind.Ok);
+                    ShowStateStatus(state);
                 },
                 () => SetStatus("Ingen aktiv tegning.", PipePlanStatusKind.Warning)),
             // The box is cleared only by RestoreSelectionFromState, under the suppression
