@@ -3791,74 +3791,69 @@ namespace IntersectUtilities.UtilsCommon
     public static class ModalDialogDismisser
     {
         /// <summary>
-        /// Arms a timer that will automatically click the OK button on a modal dialog.
-        /// Call this BEFORE invoking a command that shows a modal dialog.
+        /// Waits for the projection dialog's OK button while the command is running.
+        /// Dispose the returned handle when that invocation completes.
         /// </summary>
-        /// <param name="dialogTitle">Title of the dialog window to find</param>
-        /// <param name="intervalMs">Timer tick interval in milliseconds</param>
-        /// <param name="timeoutMs">Maximum time to wait for dialog before throwing</param>
-        public static void ArmOkButtonDismisser(
+        public static IDisposable ArmOkButtonDismisser(
             string dialogTitle = "Project Objects To Profile View",
             int intervalMs = 500,
             int timeoutMs = 10000)
         {
-            int elapsed = 0;
-            System.Threading.Timer? timer = null;
+            var handle = Autodesk.AutoCAD.ApplicationServices.Application.MainWindow.Handle;
+            var search = new PendingDialogClick(handle, dialogTitle, intervalMs, timeoutMs);
+            _ = search.WaitForButtonAsync();
+            return search;
+        }
 
-            timer = new System.Threading.Timer(_ =>
+        private sealed class PendingDialogClick(
+            IntPtr mainWindowHandle, string dialogTitle, int intervalMs, int timeoutMs)
+            : IDisposable
+        {
+            private volatile bool disposed;
+
+            public void Dispose() => disposed = true;
+
+            public async System.Threading.Tasks.Task WaitForButtonAsync()
             {
-                elapsed += intervalMs;
+                var elapsed = Stopwatch.StartNew();
+                var dialogCondition = new PropertyCondition(AutomationElement.NameProperty, dialogTitle);
+                var buttonCondition = new AndCondition(
+                    new PropertyCondition(AutomationElement.NameProperty, "OK"),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
 
-                IntPtr hwnd = Autodesk.AutoCAD.ApplicationServices
-                    .Application.MainWindow.Handle;
-                var mainWindow = AutomationElement.FromHandle(hwnd);
-
-                if (mainWindow == null)
+                while (!disposed && elapsed.ElapsedMilliseconds < timeoutMs)
                 {
-                    if (elapsed >= timeoutMs)
+                    await System.Threading.Tasks.Task.Delay(intervalMs).ConfigureAwait(false);
+                    if (disposed)
+                        return;
+
+                    try
                     {
-                        timer?.Change(Timeout.Infinite, Timeout.Infinite);
-                        timer?.Dispose();
-                        throw new InvalidOperationException(
-                            "ModalDialogDismisser: Main AutoCAD window not found.");
+                        var mainWindow = AutomationElement.FromHandle(mainWindowHandle);
+                        var dialog = mainWindow?.FindFirst(TreeScope.Descendants, dialogCondition);
+                        var button = dialog?.FindFirst(TreeScope.Descendants, buttonCondition);
+                        if (button?.Current.IsEnabled == true
+                            && button.TryGetCurrentPattern(InvokePattern.Pattern, out var result)
+                            && result is InvokePattern pattern && !disposed)
+                        {
+                            pattern.Invoke();
+                            return;
+                        }
                     }
-                    return; // Retry on next tick
-                }
-
-                // Try to find the dialog window by its title
-                var dialog = mainWindow.FindFirst(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.NameProperty, dialogTitle));
-
-                if (dialog == null)
-                {
-                    if (elapsed >= timeoutMs)
+                    catch (ElementNotAvailableException)
                     {
-                        timer?.Change(Timeout.Infinite, Timeout.Infinite);
-                        timer?.Dispose();
-                        throw new InvalidOperationException(
-                            $"ModalDialogDismisser: Dialog '{dialogTitle}' not found " +
-                            $"after {timeoutMs / 1000} seconds.");
+                        // The dialog may still be opening or may have closed.
                     }
-                    return; // Retry on next tick
+                    catch (System.Runtime.InteropServices.COMException ex)
+                    {
+                        Debug.WriteLine(ex.Message);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        Debug.WriteLine(ex.Message);
+                    }
                 }
-
-                // Dialog found - now find and click OK button
-                timer?.Change(Timeout.Infinite, Timeout.Infinite);
-                timer?.Dispose();
-
-                var okButton = dialog.FindFirst(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.NameProperty, "OK"));
-
-                if (okButton == null)
-                    throw new InvalidOperationException(
-                        $"ModalDialogDismisser: OK button not found in dialog '{dialogTitle}'.");
-
-                var invokePattern = okButton.GetCurrentPattern(InvokePattern.Pattern)
-                    as InvokePattern;
-                invokePattern?.Invoke();
-            }, null, intervalMs, intervalMs);
+            }
         }
     }
 }

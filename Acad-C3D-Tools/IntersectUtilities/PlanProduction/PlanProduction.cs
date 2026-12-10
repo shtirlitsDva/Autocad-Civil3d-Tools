@@ -18,6 +18,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using CSharpFunctionalExtensions;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -93,6 +94,25 @@ namespace IntersectUtilities
         {
             var droText = File.ReadAllLines(Environment.ExpandEnvironmentVariables("%temp%") + "\\DRO.txt");
             DataReferencesOptions dro = new DataReferencesOptions(droText[0], droText[1]);
+            if (droText.Length == 3 && Guid.TryParseExact(droText[2], "N", out Guid runId))
+            {
+                string receiptPath = Path.Combine(Path.GetTempPath(), $"P3-finalize-{runId:N}.txt");
+                string drawing = Path.GetFileName(Application.DocumentManager.MdiActiveDocument.Name);
+                string result;
+                try
+                {
+                    result = finalizesheetscore(dro) ? "completed" : "stopped";
+                }
+                catch (System.Exception ex)
+                {
+                    result = "crashed";
+                    prdDbg(ex);
+                }
+
+                File.WriteAllLines(receiptPath, [result, drawing]);
+                return;
+            }
+
             if (!finalizesheetscore(dro)) return;
             Interaction.TaskDialog("Finilization finished!", "OK", "Not OK");
         }
@@ -224,6 +244,28 @@ namespace IntersectUtilities
                     double vertExag = pvStyleId.Go<ProfileViewStyle>(tx)
                         .GraphStyle.VerticalExaggeration;
 
+                    Oid elevationBandId = Oid.Null;
+                    if (pvs.Count > 0)
+                    {
+                        string bandName = german ? "Elevations and Stations DE Frem" : "Elevations and Stations";
+                        var bandStyles = civilDoc.Styles.BandStyles.ProfileViewProfileDataBandStyles;
+                        bool bandReady = FinalizeElevationBandStyle.Resolve(bandStyles, tx, bandName, CivilStylesDrawingPath)
+                            .Match(id =>
+                            {
+                                elevationBandId = id;
+                                return true;
+                            }, error =>
+                            {
+                                ed.WriteMessage($"\n{error.Message}");
+                                return false;
+                            });
+                        if (!bandReady)
+                        {
+                            tx.Abort();
+                            return false;
+                        }
+                    }
+
                     foreach (ProfileView pv in pvs)
                     {
                         pv.CheckOrOpenForWrite();
@@ -253,13 +295,10 @@ namespace IntersectUtilities
                         ProfileViewBandSet pvbs = pv.Bands;
                         pvbs.ImportBandSetStyle(pvbsId);
 
-                        Oid pvBSId1;
                         Oid pvBSId2 = civilDoc.Styles.BandStyles.ProfileViewProfileDataBandStyles["TitleBuffer"];
-                        if (german) pvBSId1 = civilDoc.Styles.BandStyles.ProfileViewProfileDataBandStyles["Elevations and Stations DE Frem"];
-                        else pvBSId1 = civilDoc.Styles.BandStyles.ProfileViewProfileDataBandStyles["Elevations and Stations"];
                         
                         ProfileViewBandItemCollection pvic = new ProfileViewBandItemCollection(pv.Id, BandLocationType.Bottom);
-                        pvic.Add(pvBSId1);
+                        pvic.Add(elevationBandId);
                         pvic.Add(pvBSId2);
                         pvbs.SetBottomBandItems(pvic);
 
@@ -267,7 +306,11 @@ namespace IntersectUtilities
                         for (int i = 0; i < pbic.Count; i++)
                         {
                             ProfileViewBandItem pvbi = pbic[i];
-                            if (i == 0) pvbi.Gap = 0;
+                            if (i == 0)
+                            {
+                                pvbi.Gap = 0;
+                                pvbi.ShowLabels = true;
+                            }
                             else if (i == 1) pvbi.Gap = 0.016;
                             if (surfaceProfileId != Oid.Null) pvbi.Profile1Id = surfaceProfileId;
                             if (topProfileId != Oid.Null) pvbi.Profile2Id = topProfileId;

@@ -92,6 +92,7 @@ namespace IntersectUtilities
             SafeReset("Alignment direction overlay", ResetAlignmentDirectionOverlay);
             SafeReset("LERPROBE windows", IntersectUtilities.LerProbe.LerProbeSession.Reset);
             SafeReset("Properties palette", Dreambuild.AutoCAD.Gui.ResetPropertyPalette);
+            SafeReset("SAGPROFILE radius", LongitudinalProfiles.Sagging.SagProfileCommand.Reset);
         }
 
         // Runs a teardown action, swallowing and logging any exception so a single failing
@@ -266,6 +267,8 @@ namespace IntersectUtilities
             }
         }
 
+        private const string CivilStylesDrawingPath = @"X:\AutoCAD DRI - 01 Civil 3D\Projection_styles.dwg";
+
         /// <command>IMPORTCIVILSTYLES</command>
         /// <summary>
         /// Imports Civil 3D styles into the current drawing.
@@ -285,10 +288,9 @@ namespace IntersectUtilities
                 CivilDocument civilDoc = CivilDocument.GetCivilDocument(localDb);
                 prdDbg("Importing Norsyn Civil styles...");
                 #region Setup styles and clone blocks
-                string pathToStyles = @"X:\AutoCAD DRI - 01 Civil 3D\Projection_styles.dwg";
                 using (Database stylesDB = new Database(false, true))
                 {
-                    stylesDB.ReadDwgFile(pathToStyles, FileOpenMode.OpenForReadAndAllShare, false, null);
+                    stylesDB.ReadDwgFile(CivilStylesDrawingPath, FileOpenMode.OpenForReadAndAllShare, false, null);
                     using (Transaction localTx = localDb.TransactionManager.StartTransaction())
                     using (Transaction stylesTx = stylesDB.TransactionManager.StartTransaction())
                     {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
+using CSharpFunctionalExtensions;
 
 namespace IntersectUtilities.LongitudinalProfiles.Detailing.BlockDetailing
 {
@@ -13,6 +14,9 @@ namespace IntersectUtilities.LongitudinalProfiles.Detailing.BlockDetailing
     {
         public void Detail(BlockReference sourceBlock, BlockDetailingContext context, UtilsCommon.Enums.PipelineElementType elementType)
         {
+            if (context.BuerorPairs.IsSuppressed(sourceBlock.ObjectId))
+                return;
+
             List<Point3d> locations = UtilsCommon.ComponentPorts.Read(sourceBlock, context.Transaction)
                 .Select(p => p.Position)
                 .ToList();
@@ -32,35 +36,33 @@ namespace IntersectUtilities.LongitudinalProfiles.Detailing.BlockDetailing
                 return;
             secondStation = res2.Station; offset = res2.Offset;
 
-            double station = firstStation > secondStation
-                ? secondStation + (firstStation - secondStation) / 2.0
-                : firstStation + (secondStation - firstStation) / 2.0;
-
-            double bueRorLength = Math.Abs(firstStation - secondStation);
-
-            if (!IsWithinProfileView(station, context))
+            var sharedLabel = context.BuerorPairs.GetSharedLabel(sourceBlock.ObjectId);
+            var span = sharedLabel.Match(label => label.Span,
+                () => BendAnnotationSpan.FromEndpoints(firstStation, secondStation, (firstStation + secondStation) / 2));
+            var part = span.ClipTo(context.ProfileViewStartStation, context.ProfileViewEndStation);
+            if (!part.IsVisible)
                 return;
 
-            Point3d insertion = ComputeInsertionPoint(station, context);
+            Point3d insertion = ComputeInsertionPoint(part.Station, context);
             BlockReference target = CreateBlock(context.Database, context.BueRorBlockName, insertion);
 
-            // Set dynamic length property
-            DynamicBlockReferencePropertyCollection dbrpc = target.DynamicBlockReferencePropertyCollection;
+            using var dbrpc = target.DynamicBlockReferencePropertyCollection;
             foreach (DynamicBlockReferenceProperty dbrp in dbrpc)
             {
                 if (dbrp.PropertyName == "Length")
                 {
-                    dbrp.Value = Math.Abs(bueRorLength);
+                    dbrp.Value = part.Length;
+                    break;
                 }
             }
 
-            SetAttribute(target, "LGD", Math.Abs(bueRorLength).ToString("0.0") + " m");
+            SetAttribute(target, "LGD", part.Length.ToString("0.0") + " m");
 
-            string augmentedType = ComponentSchedule.ReadDynamicCsvProperty(
-                sourceBlock, UtilsCommon.Enums.DynamicProperty.Type);
+            string augmentedType = sharedLabel.Match(label => label.Text, () =>
+                ComponentSchedule.ReadDynamicCsvProperty(sourceBlock, UtilsCommon.Enums.DynamicProperty.Type));
             SetAttribute(target, "TEXT", augmentedType);
 
-            WriteSourceReference(target, context, sourceBlock.Handle.ToString(), station);
+            WriteSourceReference(target, context, sourceBlock.Handle.ToString(), part.Station);
         }
 
         private static bool TryGetProjectedStationOffset(

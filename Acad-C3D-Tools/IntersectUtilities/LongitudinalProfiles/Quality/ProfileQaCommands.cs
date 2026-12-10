@@ -242,11 +242,16 @@ namespace IntersectUtilities.LongitudinalProfiles.Quality
         private static Unit WithPipes(Editor editor, QaInput input, Func<QaPipeData, Unit> action) => ReadPipes(input).Match(action,
             message => { editor.WriteMessage($"\nCOULD NOT CHECK: {message}"); return Unit.Value; });
 
-        internal static Result<QaPipeData> ReadPipes(QaInput input) => ReadPipeData(input, true);
+        internal static Result<QaPipeData> ReadPipes(QaInput input) =>
+            ReadPipeData(input.Alignment, input.Start, input.End, true);
 
-        internal static Result<QaPipeData> ReadCrossingPipes(QaInput input) => ReadPipeData(input, false);
+        internal static Result<QaPipeData> ReadCrossingPipes(QaInput input) =>
+            ReadPipeSizes(input.Alignment, input.Start, input.End);
 
-        private static Result<QaPipeData> ReadPipeData(QaInput input, bool includeHorizontal)
+        internal static Result<QaPipeData> ReadPipeSizes(Alignment alignment, double start, double end) =>
+            ReadPipeData(alignment, start, end, false);
+
+        private static Result<QaPipeData> ReadPipeData(Alignment alignment, double start, double end, bool includeHorizontal)
         {
             // Existing project/phase resolution and size-array factory are the same ones UPDATEPROFILEVIEWS uses.
             if (DataReferencesOptions.Create() is not DataReferencesOptions references)
@@ -255,10 +260,10 @@ namespace IntersectUtilities.LongitudinalProfiles.Quality
             using Database database = manager.Fremtid();
             using var transaction = database.TransactionManager.StartTransaction();
             var entities = database.GetFjvEntities(transaction).Where(e =>
-                Text(e, "DriPipelineData", "BelongsToAlignment") == input.Alignment.Name).ToArray();
-            if (entities.Length == 0) return Result<QaPipeData>.Failure($"No FJV_fremtid entities link to alignment {input.Alignment.Name}.");
-            var pipeline = PipelineV2Factory.Create(entities, input.Alignment);
-            var sizes = PipelineSizeArrayFactory.CreateSizeArray(pipeline).Sizes.Where(s => s.EndStation > input.Start && s.StartStation < input.End).Select(s =>
+                Text(e, "DriPipelineData", "BelongsToAlignment") == alignment.Name).ToArray();
+            if (entities.Length == 0) return Result<QaPipeData>.Failure($"No FJV_fremtid entities link to alignment {alignment.Name}.");
+            var pipeline = PipelineV2Factory.Create(entities, alignment);
+            var sizes = PipelineSizeArrayFactory.CreateSizeArray(pipeline).Sizes.Where(s => s.EndStation > start && s.StartStation < end).Select(s =>
                 new QaPipeSpan(s.StartStation, s.EndStation, s.DN, s.System.ToString(), s.Type.ToString(), s.Series.ToString(), s.Kod / 1000)).ToArray();
             if (sizes.Length == 0 || sizes.Any(s => !double.IsFinite(s.Diameter) || s.Diameter <= 0 || s.End <= s.Start))
                 return Result<QaPipeData>.Failure("The linked pipe size array has missing or invalid casing dimensions/ranges.");
@@ -270,8 +275,8 @@ namespace IntersectUtilities.LongitudinalProfiles.Quality
                 {
                     if (polyline.GetBulgeAt(i) == 0) continue;
                     Point3d p = polyline.GetPoint3dAt(i), q = polyline.GetPoint3dAt(i + 1);
-                    double start = Station(input.Alignment, p), end = Station(input.Alignment, q);
-                    horizontal.Add(new(Math.Min(start, end), Math.Max(start, end), polyline.GetArcSegment2dAt(i).Radius, $"{polyline.Handle}:{i + 1}"));
+                    double arcStart = Station(alignment, p), arcEnd = Station(alignment, q);
+                    horizontal.Add(new(Math.Min(arcStart, arcEnd), Math.Max(arcStart, arcEnd), polyline.GetArcSegment2dAt(i).Radius, $"{polyline.Handle}:{i + 1}"));
                 }
             }
             return Result<QaPipeData>.Success(new(sizes, horizontal, database.Filename));
@@ -424,12 +429,15 @@ namespace IntersectUtilities.LongitudinalProfiles.Quality
 
         private static void WriteTable(Editor editor, QaTable table, IReadOnlyList<int> widths) => editor.WriteMessage("\n" + table.Render(widths));
 
-        internal static Result<QaTerrain> ReadTerrain(Transaction transaction, QaInput input)
+        internal static Result<QaTerrain> ReadTerrain(Transaction transaction, QaInput input) =>
+            ReadTerrain(transaction, input.Alignment);
+
+        internal static Result<QaTerrain> ReadTerrain(Transaction transaction, Alignment alignment)
         {
-            var surfaces = input.Alignment.GetProfileIds().Cast<ObjectId>().Select(id => (Profile)transaction.GetObject(id, OpenMode.ForRead))
+            var surfaces = alignment.GetProfileIds().Cast<ObjectId>().Select(id => (Profile)transaction.GetObject(id, OpenMode.ForRead))
                 .Where(p => p.Name.EndsWith("_surface_P", StringComparison.OrdinalIgnoreCase)).ToArray();
             if (surfaces.Length != 1)
-                return Result<QaTerrain>.Failure($"Expected one _surface_P terrain profile for {input.Alignment.Name}; found {surfaces.Length}.");
+                return Result<QaTerrain>.Failure($"Expected one _surface_P terrain profile for {alignment.Name}; found {surfaces.Length}.");
             return ReadProfile(surfaces[0]).Bind(surface => surface.Any(s => s.Kind != QaCurveKind.Line)
                 ? Result<QaTerrain>.Failure("The surface profile contains curved entities; this draft requires its original straight terrain segments.")
                 : Result<QaTerrain>.Success(new(surfaces[0].Name, surface)));
@@ -472,7 +480,7 @@ namespace IntersectUtilities.LongitudinalProfiles.Quality
                 analysis.Worst.Match(worst =>
                 {
                     string status = QaGeometry.IsLowCover(worst.Cover, threshold.Value) ? "FAIL" : "OK";
-                    editor.WriteMessage($"\n\n{(sampled ? "WORST SAMPLED COVER" : "WORST COVER")}: {worst.Cover:F2} m at station {worst.Station:F3} | Required {threshold.Value:F2} m | {status}");
+                    editor.WriteMessage($"\n\n{(sampled ? "Lowest actual cover (sampled)" : "Lowest actual cover")}: {worst.Cover:F2} m at station {worst.Station:F3} | Required {threshold.Value:F2} m | {status}");
                     return Unit.Value;
                 }, () => { editor.WriteMessage("\nCOULD NOT CHECK: no cover could be evaluated in the selected range."); return Unit.Value; });
                 editor.WriteMessage($"\nSurface: {terrain.Name}; selected range {start:F3}-{end:F3} m.");
@@ -489,7 +497,7 @@ namespace IntersectUtilities.LongitudinalProfiles.Quality
                 else
                 {
                     var table = new QaTable(new("From sta", true), new("To sta", true), new("Length (m)", true),
-                        new("Min cover (m)", true), new("Worst sta", true));
+                        new("Lowest actual cover (m)", true), new("Worst sta", true));
                     foreach (var failure in analysis.Failures)
                         table.Add(failure.Start.ToString("F3"), failure.End.ToString("F3"), (failure.End - failure.Start).ToString("F1"),
                             failure.Minimum.ToString("F2"), failure.Station.ToString("F3"));

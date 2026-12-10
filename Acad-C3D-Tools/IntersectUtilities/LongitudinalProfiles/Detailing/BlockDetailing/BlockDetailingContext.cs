@@ -25,6 +25,7 @@ namespace IntersectUtilities.LongitudinalProfiles.Detailing.BlockDetailing
         public double ProfileViewBottomElevation { get; }
         public string ComponentBlockName { get; }
         public string BueRorBlockName { get; }
+        internal BuerorDetailingPairs BuerorPairs { get; init; } = BuerorDetailingPairs.Empty;
         public FjvDynamicComponents FjvComponents { get; }
         public PropertySetManager PipelineData { get; }
         public PSetDefs.DriPipelineData PipelineDataKeys { get; }

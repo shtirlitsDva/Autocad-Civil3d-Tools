@@ -9,11 +9,14 @@ using Autodesk.Civil.ApplicationServices;
 using Autodesk.Civil.DatabaseServices;
 using Autodesk.Civil.DatabaseServices.Styles;
 
+using CSharpFunctionalExtensions;
+
 using Dreambuild.AutoCAD;
 
 using GroupByCluster;
 
 using IntersectUtilities.LongitudinalProfiles;
+using IntersectUtilities.LongitudinalProfiles.Detailing;
 using IntersectUtilities.LongitudinalProfiles.Detailing.BlockDetailing;
 using IntersectUtilities.LongitudinalProfiles.Detailing.ProfileViewSymbol;
 using IntersectUtilities.LongitudinalProfiles.KoteReport;
@@ -1230,7 +1233,7 @@ namespace IntersectUtilities
                         editor.SetImpliedSelection(selection);
                         prdDbg("");
                         // Arm UIA to dismiss the modal for this command invocation
-                        ModalDialogDismisser.ArmOkButtonDismisser();
+                        using var projectionDialog = ModalDialogDismisser.ArmOkButtonDismisser();
                         editor.Command("._AeccProjectObjectsToProf", pv.ObjectId);
                     }
                     #endregion
@@ -2222,6 +2225,8 @@ namespace IntersectUtilities
                         );
                         prdDbg(sizeArray.ToString());
 
+                        var pipeArcPairs = FindHorizontalPipeArcPairs(al, alPl, curves, pvs.Count);
+                        var buerorPairs = BuerorDetailingPairs.Read(al, brs, fremTx, pvs.Count);
                         foreach (ProfileView pv in pvs)
                         {
                             prdDbg($"Processing PV {pv.Name}.");
@@ -2432,7 +2437,7 @@ namespace IntersectUtilities
                                     driSourceReference,
                                     (double st) => SampleProfile(surfaceProfile, st),
                                     true
-                                );
+                                ) { BuerorPairs = buerorPairs };
 
                                 foreach (var br in brs)
                                 {
@@ -2459,7 +2464,12 @@ namespace IntersectUtilities
 
                                         double bulge = pline.GetBulgeAt(i);
 
-                                        //Determine if centre of arc is within view
+                                        var arcKey = (pline.ObjectId, i);
+                                        if (pipeArcPairs.Suppressed.Contains(arcKey))
+                                            continue;
+                                        bool hasSharedLabel = pipeArcPairs.SharedLabels.TryGetValue(arcKey, out var sharedLabel);
+
+                                        // Project the arc midpoint and endpoints to alignment stations.
                                         CircularArc2d arcSegment2dAt;
                                         try
                                         {
@@ -2476,9 +2486,11 @@ namespace IntersectUtilities
                                             throw;
                                         }
 
-                                        Point2d samplePoint = (
-                                            (Curve2d)arcSegment2dAt
-                                        ).GetSamplePoints(11)[5];
+                                        Point2d samplePoint;
+                                        using (arcSegment2dAt)
+                                        {
+                                            samplePoint = ((Curve2d)arcSegment2dAt).GetSamplePoints(11)[5];
+                                        }
                                         Point3d location = alPl.GetClosestPointTo(
                                             new Point3d(samplePoint.X, samplePoint.Y, 0),
                                             false
@@ -2491,10 +2503,6 @@ namespace IntersectUtilities
                                             ref centreStation,
                                             ref centreOffset
                                         );
-
-                                        //If centre of arc is not within PV -> continue
-                                        if (!(centreStation > pvStStart && centreStation < pvStEnd))
-                                            continue;
 
                                         //Calculate radius
                                         double u = pline
@@ -2560,14 +2568,19 @@ namespace IntersectUtilities
                                             prdDbg($"Point: {location}");
                                             throw;
                                         }
-                                        double length = curveEndStation - curveStartStation;
-                                        //double midStation = curveStartStation + length / 2;
+                                        var span = hasSharedLabel ? sharedLabel.Span
+                                            : BendAnnotationSpan.FromEndpoints(curveStartStation, curveEndStation, centreStation);
+                                        var part = span.ClipTo(pvStStart, pvStEnd);
+                                        if (!part.IsVisible)
+                                            continue;
+                                        if (hasSharedLabel)
+                                            radius = sharedLabel.Radius;
 
                                         sampledMidtElevation = SampleProfile(
                                             surfaceProfile,
-                                            centreStation
+                                            part.Station
                                         );
-                                        curX = originX + centreStation - pvStStart;
+                                        curX = originX + part.Station - pvStStart;
                                         curY =
                                             originY
                                             + (sampledMidtElevation - pvElBottom)
@@ -2578,21 +2591,21 @@ namespace IntersectUtilities
                                             curvePt
                                         );
 
-                                        DynamicBlockReferencePropertyCollection dbrpc =
+                                        using var dbrpc =
                                             brCurve.DynamicBlockReferencePropertyCollection;
                                         foreach (DynamicBlockReferenceProperty dbrp in dbrpc)
                                         {
                                             if (dbrp.PropertyName == "Length")
                                             {
-                                                //prdDbg(length.ToString());
-                                                dbrp.Value = Math.Abs(length);
+                                                dbrp.Value = part.Length;
+                                                break;
                                             }
                                         }
 
                                         //Set length text
                                         brCurve.SetAttributeStringValue(
                                             "LGD",
-                                            Math.Abs(length).ToString("0.0") + " m"
+                                            part.Length.ToString("0.0") + " m"
                                         );
 
                                         switch (tos)
@@ -2872,6 +2885,9 @@ namespace IntersectUtilities
                         );
                         prdDbg(sizeArray.ToString());
                         #endregion
+
+                        var pipeArcPairs = FindHorizontalPipeArcPairs(al, alPlDict[al], curves, pvs.Count);
+                        var buerorPairs = BuerorDetailingPairs.Read(al, brs, fremTx, pvs.Count);
 
                         #region Explode midt profile for later sampling
                         DBObjectCollection objs = new DBObjectCollection();
@@ -3227,11 +3243,9 @@ namespace IntersectUtilities
                                 //Buerør need special treatment
                                 if (br.RealName() != "BUEROR1" && br.RealName() != "BUEROR2")
                                     continue;
-                                string? type = fjvKomponenter.Type(br.RealName());
-                                string augmentedType = ComponentSchedule.ReadDynamicCsvProperty(
-                                    br,
-                                    UtilsCommon.Enums.DynamicProperty.Type
-                                );
+                                if (buerorPairs.IsSuppressed(br.ObjectId))
+                                    continue;
+                                var sharedLabel = buerorPairs.GetSharedLabel(br.ObjectId);
 
                                 //The idea is to get the muffer at ends
                                 //Get the station at both muffe intern
@@ -3261,28 +3275,14 @@ namespace IntersectUtilities
                                     throw;
                                 }
 
-                                //prdDbg($"First st: {firstStation}");
-                                //prdDbg($"Second st: {secondStation}");
-
-                                //Determine the middle point
-                                double station =
-                                    firstStation > secondStation
-                                        ? secondStation + (firstStation - secondStation) / 2
-                                        : firstStation + (secondStation - firstStation) / 2;
-
-                                //Determine the length of buerør
-                                double bueRorLength =
-                                    firstStation > secondStation
-                                        ? firstStation - secondStation
-                                        : secondStation - firstStation;
-
-                                //Determine if blockref is within current PV
-                                //If within -> place block, else go to next iteration
-                                if (!(station > pvStStart && station < pvStEnd))
+                                var span = sharedLabel.Match(label => label.Span,
+                                    () => BendAnnotationSpan.FromEndpoints(firstStation, secondStation, (firstStation + secondStation) / 2));
+                                var part = span.ClipTo(pvStStart, pvStEnd);
+                                if (!part.IsVisible)
                                     continue;
 
-                                sampledMidtElevation = SampleProfile(surfaceProfile, station);
-                                double X = originX + station - pvStStart;
+                                sampledMidtElevation = SampleProfile(surfaceProfile, part.Station);
+                                double X = originX + part.Station - pvStStart;
                                 double Y =
                                     originY
                                     + (sampledMidtElevation - pvElBottom)
@@ -3293,22 +3293,24 @@ namespace IntersectUtilities
                                     new Point3d(X, Y, 0)
                                 );
 
-                                DynamicBlockReferencePropertyCollection dbrpc =
+                                using var dbrpc =
                                     brBueRor.DynamicBlockReferencePropertyCollection;
                                 foreach (DynamicBlockReferenceProperty dbrp in dbrpc)
                                 {
                                     if (dbrp.PropertyName == "Length")
                                     {
-                                        //prdDbg(length.ToString());
-                                        dbrp.Value = Math.Abs(bueRorLength);
+                                        dbrp.Value = part.Length;
+                                        break;
                                     }
                                 }
 
                                 //Set length text
                                 brBueRor.SetAttributeStringValue(
                                     "LGD",
-                                    Math.Abs(bueRorLength).ToString("0.0") + " m"
+                                    part.Length.ToString("0.0") + " m"
                                 );
+                                string augmentedType = sharedLabel.Match(label => label.Text, () =>
+                                    ComponentSchedule.ReadDynamicCsvProperty(br, UtilsCommon.Enums.DynamicProperty.Type));
                                 brBueRor.SetAttributeStringValue("TEXT", augmentedType);
                             }
                             #endregion
@@ -3564,8 +3566,13 @@ namespace IntersectUtilities
                                             tos = TypeOfSegment.Straight;
                                         else
                                         {
-                                            //Determine if centre of arc is within view
-                                            CircularArc2d arcSegment2dAt = pline.GetArcSegment2dAt(i);
+                                            var arcKey = (pline.ObjectId, i);
+                                            if (pipeArcPairs.Suppressed.Contains(arcKey))
+                                                continue;
+                                            bool hasSharedLabel = pipeArcPairs.SharedLabels.TryGetValue(arcKey, out var sharedLabel);
+
+                                            // Project the arc midpoint and endpoints to alignment stations.
+                                            using var arcSegment2dAt = pline.GetArcSegment2dAt(i);
                                             Point2d samplePoint = ((Curve2d)arcSegment2dAt).GetSamplePoints(11)[5];
                                             Point3d location = alPlDict[al].GetClosestPointTo(
                                                 new Point3d(samplePoint.X, samplePoint.Y, 0),
@@ -3578,15 +3585,6 @@ namespace IntersectUtilities
                                                 ref centreStation,
                                                 ref centreOffset
                                             );
-
-                                            //If centre of arc is not within PV -> continue
-                                            if (
-                                                !(
-                                                    centreStation > pvStStart
-                                                    && centreStation < pvStEnd
-                                                )
-                                            )
-                                                continue;
 
                                             //Calculate radius
                                             double bulge = pline.GetBulgeAt(i);
@@ -3637,14 +3635,19 @@ namespace IntersectUtilities
                                                 ref offset
                                             );
 
-                                            double length = curveEndStation - curveStartStation;
-                                            //double midStation = curveStartStation + length / 2;
+                                            var span = hasSharedLabel ? sharedLabel.Span
+                                                : BendAnnotationSpan.FromEndpoints(curveStartStation, curveEndStation, centreStation);
+                                            var part = span.ClipTo(pvStStart, pvStEnd);
+                                            if (!part.IsVisible)
+                                                continue;
+                                            if (hasSharedLabel)
+                                                radius = sharedLabel.Radius;
 
                                             sampledMidtElevation = SampleProfile(
                                                 midtProfile,
-                                                centreStation
+                                                part.Station
                                             );
-                                            curX = originX + centreStation - pvStStart;
+                                            curX = originX + part.Station - pvStStart;
                                             curY =
                                                 originY
                                                 + (sampledMidtElevation - pvElBottom)
@@ -3657,21 +3660,21 @@ namespace IntersectUtilities
                                                 curvePt
                                             );
 
-                                            DynamicBlockReferencePropertyCollection dbrpc =
+                                            using var dbrpc =
                                                 brCurve.DynamicBlockReferencePropertyCollection;
                                             foreach (DynamicBlockReferenceProperty dbrp in dbrpc)
                                             {
                                                 if (dbrp.PropertyName == "Length")
                                                 {
-                                                    //prdDbg(length.ToString());
-                                                    dbrp.Value = Math.Abs(length);
+                                                    dbrp.Value = part.Length;
+                                                    break;
                                                 }
                                             }
 
                                             //Set length text
                                             brCurve.SetAttributeStringValue(
                                                 "LGD",
-                                                "L=" + Math.Abs(length).ToString("0.0") + " m"
+                                                "L=" + part.Length.ToString("0.0") + " m"
                                             );
 
                                             switch (tos)

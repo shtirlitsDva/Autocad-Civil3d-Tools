@@ -15,7 +15,7 @@ public partial class Intersect
     /// </summary>
     /// <category>Utilities</category>
     /// <execution>
-    /// Run BUERORRADIUS, select a dynamic Buerør block with an editable R parameter, then select an ARC or the required curved segment of a 2D polyline. The block R value is set to the selected arc radius.
+    /// Run BUERORRADIUS and select an ARC or the required curved segment of a 2D polyline as the source. Then select a dynamic Buerør block with an editable R parameter to apply the selected radius.
     /// </execution>
     [CommandMethod("BUERORRADIUS", CommandFlags.Modal)]
     public void BuerorRadius()
@@ -28,29 +28,7 @@ public partial class Intersect
         // One command-boundary guard handles unexpected AutoCAD API failures.
         try
         {
-            var blockOptions = new PromptEntityOptions("\nVælg Buerør-blok: ")
-            {
-                AllowNone = true,
-                AllowObjectOnLockedLayer = false
-            };
-            blockOptions.SetRejectMessage("\nVælg en blokreference.");
-            blockOptions.AddAllowedClass(typeof(BlockReference), true);
-
-            ObjectId blockId;
-            while (true)
-            {
-                var selection = ed.GetEntity(blockOptions);
-                if (selection.Status != PromptStatus.OK) return;
-                blockId = selection.ObjectId;
-                using var tx = db.TransactionManager.StartTransaction();
-                var block = (BlockReference)tx.GetObject(blockId, OpenMode.ForRead);
-                var accepted = BuerorRadiusMatcher.FindWritableProperty(block, "R").Match(
-                    property => true,
-                    message => { ed.WriteMessage("\n" + message); return false; });
-                if (accepted) break;
-            }
-
-            var sourceOptions = new PromptEntityOptions("\nVælg bue eller buet polyline-segment: ")
+            var sourceOptions = new PromptEntityOptions("\nVælg kilde (bue eller buet polyline-segment): ")
             {
                 AllowNone = true,
                 AllowObjectOnLockedLayer = true
@@ -76,6 +54,28 @@ public partial class Intersect
                 if (!result.Accepted) continue;
                 radius = result.Radius;
                 break;
+            }
+
+            var blockOptions = new PromptEntityOptions("\nVælg Buerør-blok (mål): ")
+            {
+                AllowNone = true,
+                AllowObjectOnLockedLayer = false
+            };
+            blockOptions.SetRejectMessage("\nVælg en blokreference.");
+            blockOptions.AddAllowedClass(typeof(BlockReference), true);
+
+            ObjectId blockId;
+            while (true)
+            {
+                var selection = ed.GetEntity(blockOptions);
+                if (selection.Status != PromptStatus.OK) return;
+                blockId = selection.ObjectId;
+                using var tx = db.TransactionManager.StartTransaction();
+                var block = (BlockReference)tx.GetObject(blockId, OpenMode.ForRead);
+                var accepted = BuerorRadiusMatcher.FindWritableProperty(block, "R").Match(
+                    property => true,
+                    message => { ed.WriteMessage("\n" + message); return false; });
+                if (accepted) break;
             }
 
             using (var tx = db.TransactionManager.StartTransaction())

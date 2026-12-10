@@ -9,6 +9,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="CSharpFunctionalExtensions" Version="3.7.0" />
+    <PackageReference Include="Google.OrTools" Version="9.15.6755" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
@@ -23,6 +25,9 @@
     <Compile Include="..\IntersectUtilities\LongitudinalProfiles\Quality\ProfileQaLevels.cs" Link="ProfileQaLevels.cs" />
     <Compile Include="..\IntersectUtilities\LongitudinalProfiles\Quality\ProfileQaRadii.cs" Link="ProfileQaRadii.cs" />
     <Compile Include="..\IntersectUtilities\LongitudinalProfiles\ProfileResults.cs" Link="ProfileResults.cs" />
+    <Compile Include="..\IntersectUtilities\LongitudinalProfiles\Sagging\SagProfileGeometry.cs" Link="SagProfileGeometry.cs" />
+    <Compile Include="..\IntersectUtilities\LongitudinalProfiles\TerrainDraft\TerrainDraftGeometry.cs" Link="TerrainDraftGeometry.cs" />
+    <Compile Include="..\AecPropertySetsSHARED\AecError.cs" Link="AecError.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
