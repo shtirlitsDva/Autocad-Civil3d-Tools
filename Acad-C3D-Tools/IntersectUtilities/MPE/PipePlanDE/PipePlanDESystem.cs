@@ -27,6 +27,7 @@ internal sealed class PipePlanDESystem
         _layerToken = layerToken;
         StoreName = storeName;
         Rows = rows;
+        Dns = rows.Select(row => row.Dn).ToList();
         _minRadius = minRadius;
     }
 
@@ -46,6 +47,9 @@ internal sealed class PipePlanDESystem
     public string StoreName { get; }
 
     public IReadOnlyList<PipePlanDEStandardRow> Rows { get; }
+
+    /// <summary>The DNs of <see cref="Rows"/>, in row order: the sizes PDDRAW offers.</summary>
+    public IReadOnlyList<int> Dns { get; }
 
     public static Maybe<PipePlanDESystem> FromName(string name) =>
         All.TryFirst(system => string.Equals(system.Name, name, StringComparison.Ordinal));

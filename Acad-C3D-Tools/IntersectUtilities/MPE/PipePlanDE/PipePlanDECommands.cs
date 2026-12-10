@@ -43,10 +43,12 @@ public partial class Intersect
 
     /// <command>PDDRAW</command>
     /// <summary>
-    /// Opens the dimension picker and draws a single-pipe run: with a DN selected you draw the routing centreline
-    /// interactively, and on Enter the centreline (layer 0-Centerline) plus two mantle-OD-wide frem/retur polylines
-    /// are placed, corners filleted to the DN's minimum elastic bending radius. Corners too tight are rejected; the
-    /// [Straight] keyword draws sharp mitered corners instead.
+    /// Opens the system and dimension picker and draws a single-pipe run of the active system (Isoplus or CASAFLEX)
+    /// and DN, asking on the command line for whichever is not chosen yet; the [System] keyword at the first point
+    /// changes the system. You draw the routing centreline interactively, and on Enter the centreline (layer
+    /// 0-Centerline) plus two mantle-OD-wide frem/retur polylines on the system's layers are placed, corners filleted
+    /// to the system's minimum bending radius for the DN. Corners too tight are rejected; the [Straight] keyword draws
+    /// sharp mitered corners instead.
     /// </summary>
     /// <category>PipePlanDE</category>
     [CommandMethod("PDDRAW")]
@@ -61,7 +63,7 @@ public partial class Intersect
         try
         {
             // Always surface the size picker first — this is the "show the window"
-            // half of PDDRAW. Drawing only proceeds once a DN has been chosen there.
+            // half of PDDRAW. What is not chosen there is asked for on the command line.
             PipePlanDEState state = PipePlanDERuntime.StateFor(document);
             PipePlanDERuntime.SizePalette.RebindTo(state);
             PipePlanDERuntime.SizePalette.Show();
@@ -156,40 +158,160 @@ public partial class Intersect
         Editor editor = document.Editor;
         PipePlanDEState state = PipePlanDERuntime.StateFor(document);
 
-        if (state.ActiveDn is not int dn)
+        // A pass draws or stops; the keyword "System" at the first prompt makes another pass
+        // with the system just chosen.
+        bool again = true;
+        while (again)
         {
-            ReportDE(editor, "Vælg en dimension i Tegn-vinduet og kør PDDRAW igen.");
-            PipePlanDERuntime.SizePalette.SetStatus("Vælg en dimension for at tegne.", PipePlanStatusKind.Warning);
-            return;
+            again = ChooseSizeDE(editor, state).Match(
+                size => DrawSizeDE(document, state, size.System, size.Dn),
+                () =>
+                {
+                    ReportDE(editor, "PDDRAW annulleret.");
+                    return false;
+                });
+        }
+    }
+
+    /// <summary>The active system and DN, asked for on the command line when not chosen yet,
+    /// and shown in the Tegn window. None when the user cancels.</summary>
+    private static Maybe<(PipePlanDESystem System, int Dn)> ChooseSizeDE(Editor editor, PipePlanDEState state)
+    {
+        Maybe<(PipePlanDESystem System, int Dn)> size = state.ActiveSystem
+            .Match(active => Maybe.From(active), () => PromptSystemDE(editor))
+            .Bind(system =>
+            {
+                state.ChooseSystem(system);
+                return state.ActiveDn
+                    .Match(active => Maybe.From(active), () => PromptDnDE(editor, system))
+                    .Map(dn =>
+                    {
+                        state.ChooseDn(dn);
+                        return (System: system, Dn: dn);
+                    });
+            });
+
+        PipePlanDERuntime.SizePalette.RebindTo(state);
+        return size;
+    }
+
+    private static Maybe<PipePlanDESystem> PromptSystemDE(Editor editor)
+    {
+        PromptKeywordOptions options = new("\nVælg system")
+        {
+            AppendKeywordsToMessage = true,
+            AllowNone = false
+        };
+        foreach (PipePlanDESystem system in PipePlanDESystem.All)
+        {
+            options.Keywords.Add(system.Name);
         }
 
-        PipePlanDESystem system = PipePlanDESystem.Isoplus;
-        PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
+        PromptResult result = editor.GetKeywords(options);
+        return result.Status == PromptStatus.OK
+            ? PipePlanDESystem.FromName(result.StringResult)
+            : Maybe<PipePlanDESystem>.None;
+    }
+
+    /// <summary>Asks for a DN of <paramref name="system"/>, naming the DNs it has, until one of
+    /// them is given. None when the user cancels.</summary>
+    private static Maybe<int> PromptDnDE(Editor editor, PipePlanDESystem system)
+    {
+        PromptIntegerOptions options = new($"\nDimension for {system.Name} [{string.Join("/", system.Dns)}]: ")
+        {
+            AllowNone = false,
+            AllowNegative = false,
+            AllowZero = false
+        };
+
+        while (true)
+        {
+            PromptIntegerResult result = editor.GetInteger(options);
+            if (result.Status != PromptStatus.OK)
+            {
+                return Maybe<int>.None;
+            }
+
+            if (system.Dns.Contains(result.Value))
+            {
+                return Maybe.From(result.Value);
+            }
+
+            ReportDE(editor, $"DN {result.Value} findes ikke for {system.Name}.");
+        }
+    }
+
+    /// <summary>Draws one run of <paramref name="system"/> and <paramref name="dn"/>. True when
+    /// the user chose a system again at the first prompt, so PDDRAW makes another pass.</summary>
+    private static bool DrawSizeDE(Document document, PipePlanDEState state, PipePlanDESystem system, int dn)
+    {
+        Editor editor = document.Editor;
+        return PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
             .ToResult(AecError.Drawing($"Ingen parametre for DN {dn}."))
             .Bind(parameters => system.MinRadius(dn)
                 .ToResult(AecError.Drawing($"Ingen bukkeradius for DN {dn}."))
                 .Map(tableRmin => (Parameters: parameters, TableRmin: tableRmin)))
             .Match(
-                ready => CollectCenterline(document, system, dn, ready.Parameters, ready.TableRmin).Tap(centreline =>
+                ready => StartRunDE(document, state, system, dn, ready.Parameters, ready.TableRmin),
+                error =>
                 {
-                    if (centreline.Points.Count < 2)
-                    {
-                        ReportDE(editor, "Færre end to punkter — intet tegnet.");
-                        return;
-                    }
+                    ReportDE(editor, error.Message);
+                    return false;
+                });
+    }
 
-                    BakeDE(document, system, dn, ready.Parameters, centreline, state.ActiveDepth);
-                }),
-                error => ReportDE(editor, error.Message));
+    private static bool StartRunDE(
+        Document document, PipePlanDEState state, PipePlanDESystem system, int dn,
+        PipePlanDEParameters parameters, double tableRmin)
+    {
+        Editor editor = document.Editor;
+        PromptPointOptions options = new($"\n{system.Name} DN {dn}: Første punkt på centerlinje [System]: ");
+        options.Keywords.Add("System");
+
+        PromptPointResult first = editor.GetPoint(options);
+        if (first.Status == PromptStatus.Keyword)
+        {
+            return PromptSystemDE(editor).Match(
+                chosen =>
+                {
+                    state.ChooseSystem(chosen);
+                    return true;
+                },
+                () =>
+                {
+                    ReportDE(editor, "PDDRAW annulleret.");
+                    return false;
+                });
+        }
+
+        if (first.Status != PromptStatus.OK)
+        {
+            ReportDE(editor, "PDDRAW annulleret.");
+            return false;
+        }
+
+        CollectCenterline(document, system, dn, parameters, tableRmin, first.Value).Tap(centreline =>
+        {
+            if (centreline.Points.Count < 2)
+            {
+                ReportDE(editor, "Færre end to punkter — intet tegnet.");
+                return;
+            }
+
+            BakeDE(document, system, dn, parameters, centreline, state.ActiveDepth);
+        });
+        return false;
     }
 
     /// <summary>The centreline PDDRAW collected: its points, the radius locked at each corner,
     /// and the Flip/Straight modes in force when the user pressed Enter.</summary>
     private sealed record PipePlanDECenterlineInput(List<Point3d> Points, List<double> Radii, bool Flip, bool Straight);
 
-    /// <summary>Asks for the centreline point by point. None when the user cancels.</summary>
+    /// <summary>Asks for the centreline point by point after <paramref name="firstPoint"/>.
+    /// None when the user cancels.</summary>
     private static Maybe<PipePlanDECenterlineInput> CollectCenterline(
-        Document document, PipePlanDESystem system, int dn, PipePlanDEParameters parameters, double tableRmin)
+        Document document, PipePlanDESystem system, int dn, PipePlanDEParameters parameters, double tableRmin,
+        Point3d firstPoint)
     {
         Editor editor = document.Editor;
         List<Point3d> pts = [];
@@ -200,14 +322,7 @@ public partial class Intersect
         Maybe<double> manualRadius = Maybe<double>.None;
         double Effective() => manualRadius.Match(m => m, () => tableRmin);
 
-        PromptPointResult first = editor.GetPoint(new PromptPointOptions($"\nDN {dn}: Første punkt på centerlinje: "));
-        if (first.Status != PromptStatus.OK)
-        {
-            ReportDE(editor, "PDDRAW annulleret.");
-            return Maybe<PipePlanDECenterlineInput>.None;
-        }
-
-        pts.Add(first.Value);
+        pts.Add(firstPoint);
         rad.Add(0.0);
 
         using PipePlanDEPreviewManager preview = new();
