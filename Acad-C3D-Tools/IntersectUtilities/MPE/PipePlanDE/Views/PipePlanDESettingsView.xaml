@@ -10,129 +10,180 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="8">
 
-            <GroupBox Header="Status">
-                <TextBlock Text="{Binding Status}" Foreground="{Binding StatusColor}" TextWrapping="Wrap" />
-            </GroupBox>
+        <!-- One tab per pipe system (left, natural width) next to the Regel-Grabenprofil
+             reference (right, fills the remaining palette width). -->
+        <Grid Margin="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-            <GroupBox Header="Parametertabel (m)">
-                <DockPanel>
-                    <!-- Action buttons pinned to the bottom, full width under both columns. -->
-                    <UniformGrid DockPanel.Dock="Bottom" Columns="2" Margin="0,8,0,0">
-                        <Button Content="Nulstil alle"
-                                Margin="0,0,4,0"
-                                Style="{StaticResource DangerButton}"
-                                Command="{Binding ResetAllCommand}" />
-                        <Button Content="Gem"
-                                Margin="4,0,0,0"
-                                Style="{StaticResource PrimaryButton}"
-                                Command="{Binding SaveCommand}" />
-                    </UniformGrid>
+            <TabControl x:Name="SystemTabs"
+                        Grid.Column="0"
+                        ItemsSource="{Binding Tables}"
+                        SelectedIndex="0"
+                        Background="Transparent"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="0,4,0,0">
+                <TabControl.Resources>
+                    <!-- The shared theme has no tab style: a flat dark tab, accent-edged when selected. -->
+                    <Style TargetType="TabItem">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="TabItem">
+                                    <Border x:Name="TabBorder"
+                                            Background="{StaticResource SurfaceBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1,1,1,0"
+                                            CornerRadius="3,3,0,0"
+                                            Padding="12,4"
+                                            Margin="0,0,2,0">
+                                        <ContentPresenter ContentSource="Header" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="TabBorder" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="TabBorder" Property="Background" Value="{StaticResource SurfaceLightBrush}" />
+                                            <Setter TargetName="TabBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </TabControl.Resources>
 
-                    <!-- Table (left, natural width) sits next to the Regel-Grabenprofil
-                         reference (right, fills the remaining palette width). -->
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                    <ScrollViewer x:Name="TableScroll"
-                                  Grid.Column="0"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled">
+                <TabControl.ItemTemplate>
+                    <DataTemplate>
+                        <!-- The theme's implicit TextBlock style does not reach into a template: named here. -->
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource {x:Type TextBlock}}" />
+                    </DataTemplate>
+                </TabControl.ItemTemplate>
+
+                <TabControl.ContentTemplate>
+                    <DataTemplate>
                         <StackPanel>
 
-                            <!-- Header row -->
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBlock Text="DN" Width="64" Style="{StaticResource LabelStyle}" />
-                                <ItemsControl ItemsSource="{Binding ColumnLabels}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding}"
-                                                       Width="56"
-                                                       TextAlignment="Center"
-                                                       Style="{StaticResource LabelStyle}" />
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
+                            <GroupBox Header="Status">
+                                <TextBlock Text="{Binding Status}" Foreground="{Binding StatusColor}" TextWrapping="Wrap"
+                                           Style="{StaticResource {x:Type TextBlock}}" />
+                            </GroupBox>
 
-                            <!-- Data rows -->
-                            <ItemsControl ItemsSource="{Binding Rows}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="0,1">
-                                            <TextBlock Text="{Binding Label}"
-                                                       Width="64"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{Binding SourceColor}" />
-                                            <ItemsControl ItemsSource="{Binding Cells}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <StackPanel Orientation="Horizontal" />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
+                            <GroupBox Header="Parametertabel (m)">
+                                <DockPanel>
+                                    <!-- Action buttons pinned to the bottom, full width under the table. -->
+                                    <UniformGrid DockPanel.Dock="Bottom" Columns="2" Margin="0,8,0,0">
+                                        <Button Content="Nulstil alle"
+                                                Margin="0,0,4,0"
+                                                Style="{StaticResource DangerButton}"
+                                                Command="{Binding ResetAllCommand}" />
+                                        <Button Content="Gem"
+                                                Margin="4,0,0,0"
+                                                Style="{StaticResource PrimaryButton}"
+                                                Command="{Binding SaveCommand}" />
+                                    </UniformGrid>
+
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                                  VerticalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+
+                                            <!-- Header row -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="DN" Width="64" Style="{StaticResource LabelStyle}" />
+                                                <ItemsControl ItemsSource="{Binding ColumnLabels}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding}"
+                                                                       Width="56"
+                                                                       TextAlignment="Center"
+                                                                       Style="{StaticResource LabelStyle}" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+
+                                            <!-- Data rows -->
+                                            <ItemsControl ItemsSource="{Binding Rows}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <!-- Editable input cell, or a locked/muted cell for the
-                                                             computed b / b1 columns (IsComputed = true). -->
-                                                        <TextBox Text="{Binding ValueText, UpdateSourceTrigger=PropertyChanged}"
-                                                                 IsReadOnly="{Binding IsComputed}"
-                                                                 Width="56"
-                                                                 Margin="1,0"
-                                                                 Padding="2,2"
-                                                                 FontSize="11"
-                                                                 HorizontalContentAlignment="Center">
-                                                            <TextBox.Style>
-                                                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsComputed}" Value="True">
-                                                                            <Setter Property="Background" Value="{StaticResource SurfacePressedBrush}" />
-                                                                            <Setter Property="Foreground" Value="{StaticResource ForegroundMutedBrush}" />
-                                                                            <Setter Property="IsTabStop" Value="False" />
-                                                                            <Setter Property="ToolTip" Value="Beregnet: z1/z3 + 2·d + x + z2/z4 (låst)" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBox.Style>
-                                                        </TextBox>
+                                                        <StackPanel Orientation="Horizontal" Margin="0,1">
+                                                            <TextBlock Text="{Binding Label}"
+                                                                       Width="64"
+                                                                       VerticalAlignment="Center"
+                                                                       Foreground="{Binding SourceColor}" />
+                                                            <ItemsControl ItemsSource="{Binding Cells}">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <StackPanel Orientation="Horizontal" />
+                                                                    </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <!-- Editable input cell, or a locked/muted cell for the
+                                                                             computed b / b1 columns (IsComputed = true). -->
+                                                                        <TextBox Text="{Binding ValueText, UpdateSourceTrigger=PropertyChanged}"
+                                                                                 IsReadOnly="{Binding IsComputed}"
+                                                                                 Width="56"
+                                                                                 Margin="1,0"
+                                                                                 Padding="2,2"
+                                                                                 FontSize="11"
+                                                                                 HorizontalContentAlignment="Center">
+                                                                            <TextBox.Style>
+                                                                                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsComputed}" Value="True">
+                                                                                            <Setter Property="Background" Value="{StaticResource SurfacePressedBrush}" />
+                                                                                            <Setter Property="Foreground" Value="{StaticResource ForegroundMutedBrush}" />
+                                                                                            <Setter Property="IsTabStop" Value="False" />
+                                                                                            <Setter Property="ToolTip" Value="Beregnet: z1/z3 + 2·d + x + z2/z4 (låst)" />
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBox.Style>
+                                                                        </TextBox>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+
                                         </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </GroupBox>
 
                         </StackPanel>
-                    </ScrollViewer>
+                    </DataTemplate>
+                </TabControl.ContentTemplate>
+            </TabControl>
 
-                    <!-- Regel-Grabenprofil reference: shows what each column (z1, d, x, … b, B, B1)
-                         measures. Source set in code-behind from the embedded PNG. Capped to the
-                         table's height so the two sit side by side at matching scale. -->
-                    <Border Grid.Column="1"
-                            Background="White"
-                            Margin="8,0,0,0"
-                            Padding="4"
-                            CornerRadius="2"
-                            VerticalAlignment="Top">
-                        <Image x:Name="DiagramImage"
-                               Stretch="Uniform"
-                               MaxHeight="{Binding ActualHeight, ElementName=TableScroll}"
-                               SnapsToDevicePixels="True"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                    </Border>
-                    </Grid>
-                </DockPanel>
-            </GroupBox>
-
-        </StackPanel>
+            <!-- Regel-Grabenprofil reference: shows what each column (z1, d, x, … b, B, B1)
+                 measures, for both systems. Source set in code-behind from the embedded PNG.
+                 Capped to the tabs' height so the two sit side by side at matching scale. -->
+            <Border Grid.Column="1"
+                    Background="White"
+                    Margin="8,0,0,0"
+                    Padding="4"
+                    CornerRadius="2"
+                    VerticalAlignment="Top">
+                <Image x:Name="DiagramImage"
+                       Stretch="Uniform"
+                       MaxHeight="{Binding ActualHeight, ElementName=SystemTabs}"
+                       SnapsToDevicePixels="True"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+            </Border>
+        </Grid>
     </ScrollViewer>
 
 </UserControl>

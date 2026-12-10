@@ -24,9 +24,9 @@ internal sealed class PipePlanDESettingsPalette : PipePlanDEPaletteBase
         _viewModel = viewModel;
     }
 
-    // The table reads the active drawing's overrides — no per-document state to bind. It
-    // is also expensive to rebuild (a NOD read + 17 rows), so only reload while visible;
-    // Show() reloads when the palette is next opened.
+    // The tables read the active drawing's overrides — no per-document state to bind. They
+    // are also expensive to rebuild (a NOD read and the rows, per system), so only reload
+    // while visible; Show() reloads when the palette is next opened.
     public override void RebindTo(PipePlanDEState state)
     {
         if (IsVisible)

@@ -10,6 +10,12 @@
 
     <StackPanel Margin="8">
 
+        <GroupBox Header="System">
+            <ComboBox ItemsSource="{Binding Systems}"
+                      SelectedItem="{Binding SelectedSystem}"
+                      DisplayMemberPath="Name" />
+        </GroupBox>
+
         <GroupBox Header="Dimension">
             <StackPanel>
                 <ComboBox ItemsSource="{Binding Dns}"

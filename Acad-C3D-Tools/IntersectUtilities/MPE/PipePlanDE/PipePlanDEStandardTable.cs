@@ -11,6 +11,8 @@ internal sealed record PipePlanDEStandardRow(int Dn, string Label, PipePlanDEPar
 internal static class PipePlanDEStandardTable
 {
     // Inputs: z1/z3, d, x, z2/z4, B, B1 (b and b1 are computed sums, not stored).
+    // Every row is a drawing size. DN 32 and DN 40 share the 110 casing and the same
+    // default values, but each is its own independently editable row.
     private static readonly PipePlanDEStandardRow[] _rows =
     [
         Row(25,  "25/90",     0.20, 0.09, 0.20, 0.20, 0.90, 1.10),
@@ -32,31 +34,8 @@ internal static class PipePlanDEStandardTable
         Row(600, "600/800",   0.40, 0.75, 0.35, 0.40, 2.85, 2.95),
     ];
 
-    // Selectable nominal sizes for drawing. DN 32 and DN 40 share the 110 casing
-    // and the same default values, but each is its own independently editable row.
-    public static readonly IReadOnlyList<int> SelectableDns =
-        [25, 32, 40, 50, 65, 80, 100, 125, 150, 200, 250, 300, 350, 400, 450, 500, 600];
-
     private static PipePlanDEStandardRow Row(int dn, string label, params double[] values)
         => new(dn, label, new PipePlanDEParameters(values));
 
     public static IReadOnlyList<PipePlanDEStandardRow> Rows => _rows;
-
-    public static bool TryGet(int dn, out PipePlanDEStandardRow row)
-    {
-        foreach (PipePlanDEStandardRow candidate in _rows)
-        {
-            if (candidate.Dn == dn)
-            {
-                row = candidate;
-                return true;
-            }
-        }
-
-        row = null!;
-        return false;
-    }
-
-    public static PipePlanDEParameters? DefaultFor(int dn)
-        => TryGet(dn, out PipePlanDEStandardRow row) ? row.Parameters : null;
 }

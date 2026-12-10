@@ -3,9 +3,11 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
+using CSharpFunctionalExtensions;
 using IntersectUtilities.MPE.PipePlan;
 using IntersectUtilities.MPE.PipePlanDE;
 using IntersectUtilities.UtilsCommon;
+using Norsyn.AecPropertySets;
 using static IntersectUtilities.UtilsCommon.Utils;
 
 namespace IntersectUtilities;
@@ -15,7 +17,8 @@ public partial class Intersect
     /// <command>PDSETTINGS</command>
     /// <summary>
     /// Shows the PipePlanDE settings palette for editing the per-DN parameter table (z1, d, x, ... b, B, B1) against
-    /// the Regel-Grabenprofil diagram. Overrides are saved to the active drawing; the DN to draw is picked in PDDRAW.
+    /// the Regel-Grabenprofil diagram, in one tab per pipe system (Isoplus, CASAFLEX). Overrides are saved to the
+    /// active drawing, per system; the system and DN to draw are picked in PDDRAW.
     /// </summary>
     /// <category>PipePlanDE</category>
     [CommandMethod("PDSETTINGS")]
@@ -41,10 +44,12 @@ public partial class Intersect
 
     /// <command>PDDRAW</command>
     /// <summary>
-    /// Opens the dimension picker and draws a single-pipe run: with a DN selected you draw the routing centreline
-    /// interactively, and on Enter the centreline (layer 0-Centerline) plus two mantle-OD-wide frem/retur polylines
-    /// are placed, corners filleted to the DN's minimum elastic bending radius. Corners too tight are rejected; the
-    /// [Straight] keyword draws sharp mitered corners instead.
+    /// Opens the system and dimension picker and draws a single-pipe run of the active system (Isoplus or CASAFLEX)
+    /// and DN, asking on the command line for whichever is not chosen yet; the [System] keyword at the first point
+    /// changes the system. You draw the routing centreline interactively, and on Enter the centreline (layer
+    /// 0-Centerline) plus two mantle-OD-wide frem/retur polylines on the system's layers are placed, corners filleted
+    /// to the system's minimum bending radius for the DN. Corners too tight are rejected; the [Straight] keyword draws
+    /// sharp mitered corners instead.
     /// </summary>
     /// <category>PipePlanDE</category>
     [CommandMethod("PDDRAW")]
@@ -59,7 +64,7 @@ public partial class Intersect
         try
         {
             // Always surface the size picker first — this is the "show the window"
-            // half of PDDRAW. Drawing only proceeds once a DN has been chosen there.
+            // half of PDDRAW. What is not chosen there is asked for on the command line.
             PipePlanDEState state = PipePlanDERuntime.StateFor(document);
             PipePlanDERuntime.SizePalette.RebindTo(state);
             PipePlanDERuntime.SizePalette.Show();
@@ -154,67 +159,197 @@ public partial class Intersect
         Editor editor = document.Editor;
         PipePlanDEState state = PipePlanDERuntime.StateFor(document);
 
-        if (state.ActiveDn is not int dn)
+        // A pass draws or stops; the keyword "System" at the first prompt makes another pass
+        // with the system just chosen.
+        bool again = true;
+        while (again)
         {
-            ReportDE(editor, "Vælg en dimension i Tegn-vinduet og kør PDDRAW igen.");
-            PipePlanDERuntime.SizePalette.SetStatus("Vælg en dimension for at tegne.", PipePlanStatusKind.Warning);
-            return;
+            again = ChooseSizeDE(editor, state).Match(
+                size => DrawSizeDE(document, state, size.System, size.Dn),
+                () =>
+                {
+                    ReportDE(editor, "PDDRAW annulleret.");
+                    return false;
+                });
         }
-
-        PipePlanDEParameters? parameters = PipePlanDEParameterStore.GetEffective(document.Database, dn);
-        if (parameters is null)
-        {
-            ReportDE(editor, $"Ingen parametre for DN {dn}.");
-            return;
-        }
-
-        if (!TryCollectCenterline(document, dn, parameters, out List<Point3d> points, out List<double> radii, out bool flip, out bool straight))
-        {
-            return;
-        }
-
-        if (points.Count < 2)
-        {
-            ReportDE(editor, "Færre end to punkter — intet tegnet.");
-            return;
-        }
-
-        BakeDE(document, dn, parameters, points, radii, flip, straight, state.ActiveDepth);
     }
 
-    private static bool TryCollectCenterline(
-        Document document, int dn, PipePlanDEParameters parameters,
-        out List<Point3d> points, out List<double> radii, out bool flip, out bool straight)
+    /// <summary>The active system and DN, asked for on the command line when not chosen yet.
+    /// None when the user cancels.</summary>
+    private static Maybe<(PipePlanDESystem System, int Dn)> ChooseSizeDE(Editor editor, PipePlanDEState state)
     {
-        Editor editor = document.Editor;
-        // Assign the out lists up front so local functions/lambdas can capture the locals
-        // (out parameters themselves may not be captured).
-        List<Point3d> pts = [];
-        List<double> rad = [];
-        points = pts;
-        radii = rad;
-        flip = false;
-        straight = false;
-        bool flipState = false;
-        bool straightState = false;
+        // PDDRAW reads the state's pair once and holds its own from then on, so a choice made in
+        // the Tegn window while a prompt waits does not mix with the answers. Each answer goes
+        // into the state and the window at once. The one exception is the system answer: like
+        // any change of system, it keeps the state's DN (picked in the window while "Vælg
+        // system" waited) when the answered system has it, and then no DN is asked for.
+        Maybe<int> heldDn = state.ActiveDn;
+        return state.ActiveSystem
+            .Match(
+                active => Maybe.From((System: active, Dn: heldDn)),
+                () => PromptSystemDE(editor).Map(chosen =>
+                {
+                    ShowSystemDE(state, chosen, state.ActiveDn);
+                    return (System: chosen, Dn: state.ActiveDn);
+                }))
+            .Bind(size => size.Dn.Match(
+                dn => Maybe.From((size.System, Dn: dn)),
+                () => PromptDnDE(editor, size.System).Bind(dn => ShowPairDE(editor, state, size.System, dn))));
+    }
 
-        if (!PipePlanDEBendRadiusTable.TryGet(dn, out double tableRmin))
+    /// <summary>Makes an answered system active, with <paramref name="dn"/> when it has that DN,
+    /// and shows it in the Tegn window.</summary>
+    private static void ShowSystemDE(PipePlanDEState state, PipePlanDESystem system, Maybe<int> dn)
+    {
+        state.ChooseSystem(system, dn);
+        PipePlanDERuntime.SizePalette.RebindTo(state);
+    }
+
+    /// <summary>Makes PDDRAW's pair active and shows it in the Tegn window, over whatever was
+    /// picked there while a prompt waited.</summary>
+    private static Maybe<(PipePlanDESystem System, int Dn)> ShowPairDE(
+        Editor editor, PipePlanDEState state, PipePlanDESystem system, int dn) =>
+        state.Choose(system, dn).Match(
+            () =>
+            {
+                PipePlanDERuntime.SizePalette.RebindTo(state);
+                return Maybe.From((System: system, Dn: dn));
+            },
+            error =>
+            {
+                ReportDE(editor, error.Message);
+                return Maybe<(PipePlanDESystem System, int Dn)>.None;
+            });
+
+    private static Maybe<PipePlanDESystem> PromptSystemDE(Editor editor)
+    {
+        PromptKeywordOptions options = new("\nVælg system")
         {
-            ReportDE(editor, $"Ingen bukkeradius for DN {dn}.");
-            return false;
+            AppendKeywordsToMessage = true,
+            AllowNone = false
+        };
+        foreach (PipePlanDESystem system in PipePlanDESystem.All)
+        {
+            options.Keywords.Add(system.Name);
         }
 
-        double? manualRadius = null;
-        double Effective() => manualRadius ?? tableRmin;
+        PromptResult result = editor.GetKeywords(options);
+        return result.Status == PromptStatus.OK
+            ? PipePlanDESystem.FromName(result.StringResult)
+            : Maybe<PipePlanDESystem>.None;
+    }
 
-        PromptPointResult first = editor.GetPoint(new PromptPointOptions($"\nDN {dn}: Første punkt på centerlinje: "));
+    /// <summary>Asks for a DN of <paramref name="system"/>, naming the DNs it has, until one of
+    /// them is given. None when the user cancels.</summary>
+    private static Maybe<int> PromptDnDE(Editor editor, PipePlanDESystem system)
+    {
+        PromptIntegerOptions options = new($"\nDimension for {system.Name} [{string.Join("/", system.Dns)}]: ")
+        {
+            AllowNone = false,
+            AllowNegative = false,
+            AllowZero = false
+        };
+
+        PromptIntegerResult result = editor.GetInteger(options);
+        if (result.Status != PromptStatus.OK)
+        {
+            return Maybe<int>.None;
+        }
+
+        return system.CheckDn(result.Value).Match(
+            dn => Maybe.From(dn),
+            error =>
+            {
+                ReportDE(editor, error.Message);
+                return PromptDnDE(editor, system);
+            });
+    }
+
+    /// <summary>Draws one run of <paramref name="system"/> and <paramref name="dn"/>. True when
+    /// the user chose a system again at the first prompt, so PDDRAW makes another pass.</summary>
+    private static bool DrawSizeDE(Document document, PipePlanDEState state, PipePlanDESystem system, int dn)
+    {
+        Editor editor = document.Editor;
+        return PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
+            .ToResult(AecError.Drawing($"Ingen parametre for DN {dn}."))
+            .Bind(parameters => system.MinRadius(dn)
+                .ToResult(AecError.Drawing($"Ingen bukkeradius for DN {dn}."))
+                .Map(tableRmin => (Parameters: parameters, TableRmin: tableRmin)))
+            .Match(
+                ready => StartRunDE(document, state, system, dn, ready.Parameters, ready.TableRmin),
+                error =>
+                {
+                    ReportDE(editor, error.Message);
+                    return false;
+                });
+    }
+
+    private static bool StartRunDE(
+        Document document, PipePlanDEState state, PipePlanDESystem system, int dn,
+        PipePlanDEParameters parameters, double tableRmin)
+    {
+        Editor editor = document.Editor;
+        PromptPointOptions options = new($"\n{system.Name} DN {dn}: Første punkt på centerlinje [System]: ");
+        options.Keywords.Add("System");
+
+        PromptPointResult first = editor.GetPoint(options);
+        if (first.Status == PromptStatus.Keyword)
+        {
+            return PromptSystemDE(editor).Match(
+                chosen =>
+                {
+                    ShowSystemDE(state, chosen, Maybe.From(dn));
+                    return true;
+                },
+                () =>
+                {
+                    ReportDE(editor, "PDDRAW annulleret.");
+                    return false;
+                });
+        }
+
         if (first.Status != PromptStatus.OK)
         {
             ReportDE(editor, "PDDRAW annulleret.");
             return false;
         }
 
-        pts.Add(first.Value);
+        CollectCenterline(document, system, dn, parameters, tableRmin, first.Value).Match(
+            centreline =>
+            {
+                if (centreline.Points.Count < 2)
+                {
+                    ReportDE(editor, "Færre end to punkter — intet tegnet.");
+                    return;
+                }
+
+                BakeDE(document, system, dn, parameters, centreline, state.ActiveDepth);
+            },
+            // Cancelled: CollectCenterline has said so.
+            () => { });
+        return false;
+    }
+
+    /// <summary>The centreline PDDRAW collected: its points, the radius locked at each corner,
+    /// and the Flip/Straight modes in force when the user pressed Enter.</summary>
+    private sealed record PipePlanDECenterlineInput(List<Point3d> Points, List<double> Radii, bool Flip, bool Straight);
+
+    /// <summary>Asks for the centreline point by point after <paramref name="firstPoint"/>.
+    /// None when the user cancels.</summary>
+    private static Maybe<PipePlanDECenterlineInput> CollectCenterline(
+        Document document, PipePlanDESystem system, int dn, PipePlanDEParameters parameters, double tableRmin,
+        Point3d firstPoint)
+    {
+        Editor editor = document.Editor;
+        List<Point3d> pts = [];
+        List<double> rad = [];
+        bool flipState = false;
+        bool straightState = false;
+
+        Maybe<double> manualRadius = Maybe<double>.None;
+        double Effective() => manualRadius.Match(m => m, () => tableRmin);
+
+        pts.Add(firstPoint);
         rad.Add(0.0);
 
         using PipePlanDEPreviewManager preview = new();
@@ -235,7 +370,7 @@ public partial class Intersect
                 PromptDoubleResult r = editor.GetDouble(opts);
                 if (r.Status == PromptStatus.None)
                 {
-                    ReportDE(editor, manualRadius is double mm ? $"Radius {mm:0.###} m valgt." : "Radius uændret.");
+                    ReportDE(editor, manualRadius.Match(mm => $"Radius {mm:0.###} m valgt.", () => "Radius uændret."));
                     return;
                 }
 
@@ -245,14 +380,13 @@ public partial class Intersect
                     return;
                 }
 
-                if (!PipePlanDEBendRadiusTable.Validate(dn, r.Value, out string verr))
-                {
-                    ReportDE(editor, verr);
-                    continue;
-                }
-
-                manualRadius = r.Value;
-                ReportDE(editor, $"Radius {r.Value:0.###} m for følgende hjørner.");
+                system.CheckRadius(dn, r.Value).Match(
+                    value =>
+                    {
+                        manualRadius = Maybe.From(value);
+                        ReportDE(editor, $"Radius {value:0.###} m for følgende hjørner.");
+                    },
+                    error => ReportDE(editor, error.Message));
             }
         }
 
@@ -261,7 +395,7 @@ public partial class Intersect
             PromptPointResult next;
             using (new PipePlanDEPointTracker(document, preview, pts, rad, Effective, parameters, () => flipState, () => straightState))
             {
-                string radLabel = manualRadius is double m ? $"R={m:0.###}" : $"R={tableRmin:0.###}(std)";
+                string radLabel = manualRadius.Match(m => $"R={m:0.###}", () => $"R={tableRmin:0.###}(std)");
                 PromptPointOptions options = new($"\nNæste punkt [{radLabel}] [Flip][Straight][Radius/Default] (Ctrl=snap), Enter afslutter: ")
                 {
                     BasePoint = pts[^1],
@@ -298,7 +432,7 @@ public partial class Intersect
                 }
                 else if (string.Equals(next.StringResult, "Default", StringComparison.OrdinalIgnoreCase))
                 {
-                    manualRadius = null;
+                    manualRadius = Maybe<double>.None;
                     ReportDE(editor, $"Standard-bukkeradius gendannet (DN {dn}: {tableRmin:0.###} m).");
                 }
 
@@ -307,17 +441,13 @@ public partial class Intersect
 
             if (next.Status == PromptStatus.None)
             {
-                flip = flipState;
-                straight = straightState;
-                return true;
+                return Maybe.From(new PipePlanDECenterlineInput(pts, rad, flipState, straightState));
             }
 
             if (next.Status != PromptStatus.OK)
             {
                 ReportDE(editor, "PDDRAW annulleret.");
-                pts.Clear();
-                rad.Clear();
-                return false;
+                return Maybe<PipePlanDECenterlineInput>.None;
             }
 
             (Point3d committed, _) = PipePlanDESnap.Resolve(
@@ -335,22 +465,20 @@ public partial class Intersect
         }
     }
 
-    private static void BakeDE(Document document, int dn, PipePlanDEParameters parameters, IReadOnlyList<Point3d> points, IReadOnlyList<double> radii, bool flip, bool straight, PipePlanDETrenchDepth depth)
+    private static void BakeDE(
+        Document document, PipePlanDESystem system, int dn, PipePlanDEParameters parameters,
+        PipePlanDECenterlineInput centreline, PipePlanDETrenchDepth depth)
     {
         Editor editor = document.Editor;
+        Result<PipePlanDEWrittenRun, AecError> written;
 
         using DocumentLock documentLock = document.LockDocument();
         using Transaction transaction = document.Database.TransactionManager.StartTransaction();
         try
         {
-            if (!PipePlanDEPolylineWriter.TryWrite(document.Database, transaction, points, radii, dn, parameters, flip, straight, depth, tokenOverride: null, out _, out _, out string writeError))
-            {
-                transaction.Abort();
-                ReportDE(editor, $"Kunne ikke tegne: {writeError}");
-                return;
-            }
-
-            transaction.Commit();
+            written = PipePlanDEPolylineWriter.Write(document.Database, transaction, system, centreline.Points,
+                centreline.Radii, dn, parameters, centreline.Flip, centreline.Straight, depth, Maybe<string>.None);
+            written.Match(_ => transaction.Commit(), _ => transaction.Abort());
         }
         catch
         {
@@ -358,7 +486,9 @@ public partial class Intersect
             throw;
         }
 
-        ReportDE(editor, $"Tegnet DN {dn}: centerlinje + frem/retur ({points.Count} hjørner{(straight ? ", skarpe hjørner" : "")}).");
+        written.Match(
+            _ => ReportDE(editor, $"Tegnet DN {dn}: centerlinje + frem/retur ({centreline.Points.Count} hjørner{(centreline.Straight ? ", skarpe hjørner" : "")})."),
+            error => ReportDE(editor, $"Kunne ikke tegne: {error.Message}"));
     }
 
     private static void ExecuteTrenchDE(Document document)
@@ -384,6 +514,7 @@ public partial class Intersect
         try
         {
             List<PipePlanDETrenchRun> runs = new();
+            List<string> causes = new();
             int skipped = 0;
             foreach (ObjectId id in selection.Value.GetObjectIds())
             {
@@ -400,31 +531,49 @@ public partial class Intersect
                     continue;
                 }
 
-                PipePlanDEParameters? parameters = PipePlanDEParameterStore.GetEffective(document.Database, data.Dn);
-                if (parameters is null)
-                {
-                    skipped++;
-                    continue;
-                }
-
+                // The run's own system gives the row and how finely its bends are sampled; a run
+                // whose system or row cannot be read is skipped and the cause reported.
                 // Depth (baked at PDDRAW time) picks the Regelgrabenbreite: ≤ 1.3 m → B,
                 // > 1.3 m → the wider B1. Each axis may use a different width.
-                double trenchWidth = data.Depth == PipePlanDETrenchDepth.Deep ? parameters.B1 : parameters.B;
-                List<Point3d> axisPoints = DensifyAxis(polyline);
-                if (axisPoints.Count >= 2)
-                {
-                    runs.Add(new PipePlanDETrenchRun(axisPoints, trenchWidth));
-                }
-                else
-                {
-                    skipped++;
-                }
+                int dn = data.Dn;
+                bool deep = data.Depth == PipePlanDETrenchDepth.Deep;
+                PipePlanDERunSystem.Read(polyline, transaction)
+                    .Bind(system => PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
+                        .ToResult(AecError.Drawing($"Ingen parametre for DN {dn}."))
+                        .Map(parameters => (Width: deep ? parameters.B1 : parameters.B, ArcStep: system.TrenchArcStep)))
+                    .Match(
+                        trench =>
+                        {
+                            List<Point3d> axisPoints = DensifyAxis(polyline, trench.ArcStep);
+                            if (axisPoints.Count >= 2)
+                            {
+                                runs.Add(new PipePlanDETrenchRun(axisPoints, trench.Width));
+                            }
+                            else
+                            {
+                                skipped++;
+                            }
+                        },
+                        error =>
+                        {
+                            skipped++;
+                            causes.Add(error.Message);
+                        });
+            }
+
+            foreach (string cause in causes.Distinct())
+            {
+                ReportDE(editor, cause);
             }
 
             if (runs.Count == 0)
             {
                 transaction.Commit();
-                ReportDE(editor, "Ingen gyldige akse-polylinjer valgt (vælg 0-Centerline, ikke rør).");
+                if (causes.Count == 0)
+                {
+                    ReportDE(editor, "Ingen gyldige akse-polylinjer valgt (vælg 0-Centerline, ikke rør).");
+                }
+
                 return;
             }
 
@@ -448,13 +597,12 @@ public partial class Intersect
         }
     }
 
-    // Samples the axis polyline into points, subdividing ARC segments so the trench buffer
-    // follows the filleted centreline instead of cutting across the arc's chord. Straight
-    // segments keep just their endpoints.
-    private static List<Point3d> DensifyAxis(Polyline polyline)
+    // Samples the axis polyline into points, subdividing ARC segments at most maxArcChord
+    // (the run's system's PipePlanDESystem.TrenchArcStep) apart so the trench buffer follows
+    // the filleted centreline instead of cutting across the arc's chord. Straight segments
+    // keep just their endpoints.
+    private static List<Point3d> DensifyAxis(Polyline polyline, double maxArcChord)
     {
-        const double maxArcChord = 2.0; // m — keeps arc chord error < ~5 cm at R = 13 m.
-
         List<Point3d> points = new();
         int vertexCount = polyline.NumberOfVertices;
         int segmentCount = polyline.Closed ? vertexCount : vertexCount - 1;
@@ -511,16 +659,15 @@ public partial class Intersect
             return;
         }
 
-        if (!PipePlanDEEditSession.TryCreateFrom(document, pick.ObjectId, out PipePlanDEEditSession? session, out string error) || session is null)
-        {
-            ReportDE(editor, error);
-            return;
-        }
-
-        using (session)
-        {
-            RunEditLoopDE(document, session);
-        }
+        PipePlanDEEditSession.CreateFrom(document, pick.ObjectId).Match(
+            session =>
+            {
+                using (session)
+                {
+                    RunEditLoopDE(document, session);
+                }
+            },
+            error => ReportDE(editor, error.Message));
     }
 
     private static void RunEditLoopDE(Document document, PipePlanDEEditSession session)
@@ -658,15 +805,13 @@ public partial class Intersect
             return;
         }
 
-        if (session.Commit(candidate, out string error))
-        {
-            session.ClearPreview();
-            ReportDE(editor, "Håndtag flyttet.");
-        }
-        else
-        {
-            ReportDE(editor, $"Kunne ikke gemme: {error}");
-        }
+        session.Commit(candidate).Match(
+            () =>
+            {
+                session.ClearPreview();
+                ReportDE(editor, "Håndtag flyttet.");
+            },
+            error => ReportDE(editor, $"Kunne ikke gemme: {error.Message}"));
     }
 
     private static void HandleVertexRadiusEditDE(Document document, PipePlanDEEditSession session, PipePlanEditHandle handle)
@@ -701,27 +846,27 @@ public partial class Intersect
                 return;
             }
 
-            if (!PipePlanDEBendRadiusTable.Validate(session.Dn, result.Value, out string verr))
-            {
-                ReportDE(editor, verr);
-                continue;
-            }
-
-            session.SetPendingRadius(handle.Index, result.Value);
-            session.ShowCandidatePreview(session.BuildCandidate(handle, handle.GripPoint));
-            editor.UpdateScreen();
-            current = result.Value;
+            session.CheckRadius(result.Value).Match(
+                value =>
+                {
+                    session.SetPendingRadius(handle.Index, value);
+                    session.ShowCandidatePreview(session.BuildCandidate(handle, handle.GripPoint));
+                    editor.UpdateScreen();
+                    current = value;
+                },
+                error => ReportDE(editor, error.Message));
         }
     }
 
-    private static void RunAddVertexModeDE(Document document, PipePlanDEEditSession session)
+    private static void RunAddVertexModeDE(Document document, PipePlanDEEditSession session) =>
+        PromptInsertRadiusDE(document, session).Match(
+            radius => RunAddVertexLoopDE(document, session, radius),
+            // Cancelled, or the DN has no radius: PromptInsertRadiusDE has said so.
+            () => { });
+
+    private static void RunAddVertexLoopDE(Document document, PipePlanDEEditSession session, double radius)
     {
         Editor editor = document.Editor;
-        if (!TryPromptInsertRadiusDE(document, session, out double radius))
-        {
-            return;
-        }
-
         while (true)
         {
             session.ShowHandles();
@@ -739,7 +884,7 @@ public partial class Intersect
             {
                 if (string.Equals(pick.StringResult, "Radius", StringComparison.OrdinalIgnoreCase))
                 {
-                    TryPromptInsertRadiusDE(document, session, out radius);
+                    radius = PromptInsertRadiusDE(document, session).Match(chosen => chosen, () => radius);
                     continue;
                 }
 
@@ -760,28 +905,32 @@ public partial class Intersect
                 continue;
             }
 
-            if (session.Commit(candidate, out string error))
-            {
-                session.ClearPreview();
-                ReportDE(editor, $"Hjørne tilføjet (R={radius:0.###} m). Tilføj flere, eller Back.");
-            }
-            else
-            {
-                ReportDE(editor, $"Kunne ikke gemme: {error}");
-            }
+            session.Commit(candidate).Match(
+                () =>
+                {
+                    session.ClearPreview();
+                    ReportDE(editor, $"Hjørne tilføjet (R={radius:0.###} m). Tilføj flere, eller Back.");
+                },
+                error => ReportDE(editor, $"Kunne ikke gemme: {error.Message}"));
         }
     }
 
-    private static bool TryPromptInsertRadiusDE(Document document, PipePlanDEEditSession session, out double radius)
+    /// <summary>Asks for the radius of the corners to insert. None when the user cancels or
+    /// the run's DN has no radius.</summary>
+    private static Maybe<double> PromptInsertRadiusDE(Document document, PipePlanDEEditSession session)
     {
         Editor editor = document.Editor;
-        radius = 0.0;
-        if (!session.TryGetInsertRadius(out double defaultRadius, out string radiusError))
-        {
-            ReportDE(editor, radiusError);
-            return false;
-        }
+        return session.TableRadius().Match(
+            defaultRadius => AskInsertRadiusDE(editor, session, defaultRadius),
+            error =>
+            {
+                ReportDE(editor, error.Message);
+                return Maybe<double>.None;
+            });
+    }
 
+    private static Maybe<double> AskInsertRadiusDE(Editor editor, PipePlanDEEditSession session, double defaultRadius)
+    {
         PromptDoubleOptions options = new($"\nBukkeradius for nyt hjørne <{defaultRadius:0.###}> [Default]: ")
         {
             AllowNegative = false,
@@ -794,25 +943,22 @@ public partial class Intersect
         if (result.Status == PromptStatus.None ||
             (result.Status == PromptStatus.Keyword && string.Equals(result.StringResult, "Default", StringComparison.OrdinalIgnoreCase)))
         {
-            radius = defaultRadius;
-            return true;
+            return Maybe.From(defaultRadius);
         }
 
         if (result.Status == PromptStatus.OK)
         {
-            if (!PipePlanDEBendRadiusTable.Validate(session.Dn, result.Value, out string verr))
-            {
-                ReportDE(editor, $"{verr} Bruger standard {defaultRadius:0.###} m.");
-                radius = defaultRadius;
-                return true;
-            }
-
-            radius = result.Value;
-            return true;
+            return Maybe.From(session.CheckRadius(result.Value).Match(
+                value => value,
+                error =>
+                {
+                    ReportDE(editor, $"{error.Message} Bruger standard {defaultRadius:0.###} m.");
+                    return defaultRadius;
+                }));
         }
 
         ReportDE(editor, "Indsætning annulleret.");
-        return false;
+        return Maybe<double>.None;
     }
 
     private static void RunDeleteVertexModeDE(Document document, PipePlanDEEditSession session)
@@ -849,15 +995,13 @@ public partial class Intersect
                 continue;
             }
 
-            if (session.Commit(candidate, out string commitError))
-            {
-                session.ClearPreview();
-                ReportDE(editor, "Hjørne slettet. Slet flere, eller Back.");
-            }
-            else
-            {
-                ReportDE(editor, $"Kunne ikke gemme: {commitError}");
-            }
+            session.Commit(candidate).Match(
+                () =>
+                {
+                    session.ClearPreview();
+                    ReportDE(editor, "Hjørne slettet. Slet flere, eller Back.");
+                },
+                commitError => ReportDE(editor, $"Kunne ikke gemme: {commitError.Message}"));
         }
     }
 
@@ -867,7 +1011,12 @@ public partial class Intersect
     /// the START reverses the working list so new points always append at the back. New corners
     /// snapshot the active radius (Radius/Default keywords), and Enter re-bakes the whole run.
     /// </summary>
-    private static void RunContinueModeDE(Document document, PipePlanDEEditSession session)
+    private static void RunContinueModeDE(Document document, PipePlanDEEditSession session) =>
+        session.TableRadius().Match(
+            tableRmin => RunContinueModeDE(document, session, tableRmin),
+            error => ReportDE(document.Editor, error.Message));
+
+    private static void RunContinueModeDE(Document document, PipePlanDEEditSession session, double tableRmin)
     {
         Editor editor = document.Editor;
 
@@ -894,14 +1043,8 @@ public partial class Intersect
         List<Point3d> drawCps = reverse ? Enumerable.Reverse(cps).ToList() : cps.ToList();
         List<double> drawRadii = reverse ? Enumerable.Reverse(session.RMinRadii).ToList() : session.RMinRadii.ToList();
 
-        if (!PipePlanDEBendRadiusTable.TryGet(session.Dn, out double tableRmin))
-        {
-            ReportDE(editor, $"Ingen bukkeradius for DN {session.Dn}.");
-            return;
-        }
-
-        double? manualRadius = null;
-        double Effective() => manualRadius ?? tableRmin;
+        Maybe<double> manualRadius = Maybe<double>.None;
+        double Effective() => manualRadius.Match(m => m, () => tableRmin);
 
         // Rebuild the full run (stored orientation) from the working lists, optionally with a
         // trailing candidate; the newly-interior second-to-last corner snapshots Effective().
@@ -942,7 +1085,7 @@ public partial class Intersect
                 PromptDoubleResult r = editor.GetDouble(opts);
                 if (r.Status == PromptStatus.None)
                 {
-                    ReportDE(editor, manualRadius is double mm ? $"Radius {mm:0.###} m valgt." : "Radius uændret.");
+                    ReportDE(editor, manualRadius.Match(mm => $"Radius {mm:0.###} m valgt.", () => "Radius uændret."));
                     return;
                 }
 
@@ -952,14 +1095,13 @@ public partial class Intersect
                     return;
                 }
 
-                if (!PipePlanDEBendRadiusTable.Validate(session.Dn, r.Value, out string verr))
-                {
-                    ReportDE(editor, verr);
-                    continue;
-                }
-
-                manualRadius = r.Value;
-                ReportDE(editor, $"Radius {r.Value:0.###} m for følgende hjørner.");
+                session.CheckRadius(r.Value).Match(
+                    value =>
+                    {
+                        manualRadius = Maybe.From(value);
+                        ReportDE(editor, $"Radius {value:0.###} m for følgende hjørner.");
+                    },
+                    error => ReportDE(editor, error.Message));
             }
         }
 
@@ -975,7 +1117,7 @@ public partial class Intersect
                 return session.BuildRawCandidate(fc, fr);
             }))
             {
-                string radLabel = manualRadius is double m ? $"R={m:0.###}" : $"R={tableRmin:0.###}(std)";
+                string radLabel = manualRadius.Match(m => $"R={m:0.###}", () => $"R={tableRmin:0.###}(std)");
                 PromptPointOptions options = new($"\nFortsæt: næste punkt [{radLabel}] [Radius/Default] (Ctrl=snap), Enter afslutter: ")
                 {
                     BasePoint = drawCps[^1],
@@ -995,7 +1137,7 @@ public partial class Intersect
                 }
                 else if (string.Equals(next.StringResult, "Default", StringComparison.OrdinalIgnoreCase))
                 {
-                    manualRadius = null;
+                    manualRadius = Maybe<double>.None;
                     ReportDE(editor, $"Standard-bukkeradius gendannet (DN {session.Dn}: {tableRmin:0.###} m).");
                 }
 
@@ -1042,15 +1184,13 @@ public partial class Intersect
             return;
         }
 
-        if (session.Commit(candidate, out string error))
-        {
-            session.ClearPreview();
-            ReportDE(editor, $"Løb forlænget ({drawCps.Count - originalCount} nye hjørner).");
-        }
-        else
-        {
-            ReportDE(editor, $"Kunne ikke gemme: {error}");
-        }
+        session.Commit(candidate).Match(
+            () =>
+            {
+                session.ClearPreview();
+                ReportDE(editor, $"Løb forlænget ({drawCps.Count - originalCount} nye hjørner).");
+            },
+            error => ReportDE(editor, $"Kunne ikke gemme: {error.Message}"));
     }
 
     private static void ExecuteAnnotateDE(Document document)

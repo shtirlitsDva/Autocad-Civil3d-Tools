@@ -1,16 +1,22 @@
 using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
+using CSharpFunctionalExtensions;
 using IntersectUtilities.MPE.PipePlan;
 using IntersectUtilities.UtilsCommon;
+using Norsyn.AecPropertySets;
+using Result = CSharpFunctionalExtensions.Result;
 
 namespace IntersectUtilities.MPE.PipePlanDE;
+
+/// <summary>The three polylines of a run just written, and the token they share.</summary>
+internal sealed record PipePlanDEWrittenRun(string Token, ObjectId CentreId, ObjectId FremId, ObjectId ReturId);
 
 /// <summary>
 /// Bakes a German pipe run as real entities: the routing centreline on
 /// <see cref="CenterlineLayer"/> plus two mantle-OD-wide frem/retur polylines
-/// filleted (elastic bending radius) parallel to it, each tagged with DN metadata
-/// for the later PDTRENCH command.
+/// filleted (elastic bending radius) parallel to it, on the system's FJV layers, each
+/// tagged with DN metadata and the system for the later PDTRENCH/PDEDIT commands.
 /// </summary>
 internal static class PipePlanDEPolylineWriter
 {
@@ -23,13 +29,10 @@ internal static class PipePlanDEPolylineWriter
     private const string SupplyLinetype = "Continuous";
     private const string ReturnLinetype = "DGN Style 3";
 
-    public static string SupplyLayer(int dn) => $"FJV-FREM-DN{dn}";
-
-    public static string ReturnLayer(int dn) => $"FJV-RETUR-DN{dn}";
-
-    public static bool TryWrite(
+    public static Result<PipePlanDEWrittenRun, AecError> Write(
         Database db,
         Transaction transaction,
+        PipePlanDESystem system,
         IReadOnlyList<Point3d> controlPoints,
         IReadOnlyList<double> rMinRadii,
         int dn,
@@ -37,19 +40,11 @@ internal static class PipePlanDEPolylineWriter
         bool flip,
         bool straight,
         PipePlanDETrenchDepth depth,
-        string? tokenOverride,
-        out string token,
-        out ObjectId[] createdIds,
-        out string error)
+        Maybe<string> tokenOverride)
     {
-        error = string.Empty;
-        token = string.Empty;
-        createdIds = [];
-
         if (controlPoints.Count < 2)
         {
-            error = "Mindst to punkter kræves.";
-            return false;
+            return Result.Failure<PipePlanDEWrittenRun, AecError>(AecError.Value("Mindst to punkter kræves."));
         }
 
         if (!PipePlanDEGeometryBuilder.TryBuild(
@@ -58,13 +53,13 @@ internal static class PipePlanDEPolylineWriter
                 out List<PolylineVertexData> fremPoints,
                 out List<PolylineVertexData> returPoints,
                 out _,
-                out error))
+                out string geometryError))
         {
-            return false;
+            return Result.Failure<PipePlanDEWrittenRun, AecError>(AecError.Value(geometryError));
         }
 
-        string fremLayer = SupplyLayer(dn);
-        string returLayer = ReturnLayer(dn);
+        string fremLayer = system.SupplyLayer(dn);
+        string returLayer = system.ReturnLayer(dn);
 
         db.CheckOrCreateLayer(CenterlineLayer);
         EnsureLayer(db, transaction, fremLayer, SupplyColorIndex, SupplyLinetype);
@@ -74,28 +69,32 @@ internal static class PipePlanDEPolylineWriter
         double elevation = controlPoints[0].Z;
 
         // One token shared by the three polylines so PDEDIT can re-group them as one run.
-        token = string.IsNullOrEmpty(tokenOverride) ? Guid.NewGuid().ToString("N") : tokenOverride!;
+        string token = tokenOverride
+            .Where(given => given.Length > 0)
+            .Match(given => given, () => Guid.NewGuid().ToString("N"));
 
         // The centreline carries the authoring block; the bands carry only {token,dn,role,depth}.
         // Straight runs still store the modes but the radii are the (unused) endpoint-0 array.
+        // All three carry the run's system (PipePlanDERunSystem).
         PipePlanDEAuthoring authoring = new(straight, flip, [.. controlPoints], [.. rMinRadii]);
 
         ObjectId centreId = Append(modelSpace, transaction, BuildPolyline(centre, 0.0, CenterlineLayer, elevation),
-            new PipePlanDEStoredData(dn, PipePlanDERole.Centerline, depth, token, authoring));
+            new PipePlanDEStoredData(dn, PipePlanDERole.Centerline, depth, token, authoring), system);
         ObjectId fremId = Append(modelSpace, transaction, BuildPolyline(fremPoints, parameters.D, fremLayer, elevation),
-            new PipePlanDEStoredData(dn, PipePlanDERole.Supply, depth, token));
+            new PipePlanDEStoredData(dn, PipePlanDERole.Supply, depth, token), system);
         ObjectId returId = Append(modelSpace, transaction, BuildPolyline(returPoints, parameters.D, returLayer, elevation),
-            new PipePlanDEStoredData(dn, PipePlanDERole.Return, depth, token));
+            new PipePlanDEStoredData(dn, PipePlanDERole.Return, depth, token), system);
 
-        createdIds = [centreId, fremId, returId];
-        return true;
+        return Result.Success<PipePlanDEWrittenRun, AecError>(new PipePlanDEWrittenRun(token, centreId, fremId, returId));
     }
 
-    private static ObjectId Append(BlockTableRecord modelSpace, Transaction transaction, Polyline polyline, PipePlanDEStoredData data)
+    private static ObjectId Append(
+        BlockTableRecord modelSpace, Transaction transaction, Polyline polyline, PipePlanDEStoredData data, PipePlanDESystem system)
     {
         modelSpace.AppendEntity(polyline);
         transaction.AddNewlyCreatedDBObject(polyline, add: true);
         PipePlanDEMetadata.Write(polyline, data, transaction);
+        PipePlanDERunSystem.Write(polyline, system, transaction);
         return polyline.ObjectId;
     }
 
