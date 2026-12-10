@@ -65,6 +65,12 @@ internal sealed class PipePlanDESystem
 
     public Maybe<PipePlanDEStandardRow> Row(int dn) => Rows.TryFirst(row => row.Dn == dn);
 
+    /// <summary>Accepts <paramref name="dn"/> when it is one of this system's DNs.</summary>
+    public Result<int, AecError> CheckDn(int dn) =>
+        Dns.Contains(dn)
+            ? Result.Success<int, AecError>(dn)
+            : Result.Failure<int, AecError>(AecError.Value($"DN {dn} findes ikke for {Name}."));
+
     /// <summary>The smallest bend radius (metres) of the inner pipe of a bend.</summary>
     public Maybe<double> MinRadius(int dn) => _minRadius(dn);
 

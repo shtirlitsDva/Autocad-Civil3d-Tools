@@ -163,7 +163,10 @@ internal static class PipePlanDEParameterStore
                 }
 
                 Xrecord record = (Xrecord)tx.GetObject(entry.Value, OpenMode.ForRead);
-                Deserialize(Maybe.From(record.Data)).Tap(parameters => result[dn] = parameters);
+                Deserialize(Maybe.From(record.Data)).Match(
+                    parameters => result[dn] = parameters,
+                    // A corrupt override is left out, so the row shows the system's default.
+                    () => { });
             }
 
             tx.Commit();

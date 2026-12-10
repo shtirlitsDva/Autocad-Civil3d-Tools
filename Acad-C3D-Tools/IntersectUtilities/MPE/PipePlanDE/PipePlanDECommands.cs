@@ -174,27 +174,50 @@ public partial class Intersect
         }
     }
 
-    /// <summary>The active system and DN, asked for on the command line when not chosen yet,
-    /// and shown in the Tegn window. None when the user cancels.</summary>
+    /// <summary>The active system and DN, asked for on the command line when not chosen yet.
+    /// None when the user cancels.</summary>
     private static Maybe<(PipePlanDESystem System, int Dn)> ChooseSizeDE(Editor editor, PipePlanDEState state)
     {
-        Maybe<(PipePlanDESystem System, int Dn)> size = state.ActiveSystem
-            .Match(active => Maybe.From(active), () => PromptSystemDE(editor))
-            .Bind(system =>
-            {
-                state.ChooseSystem(system);
-                return state.ActiveDn
-                    .Match(active => Maybe.From(active), () => PromptDnDE(editor, system))
-                    .Map(dn =>
-                    {
-                        state.ChooseDn(dn);
-                        return (System: system, Dn: dn);
-                    });
-            });
-
-        PipePlanDERuntime.SizePalette.RebindTo(state);
-        return size;
+        // PDDRAW reads the state's pair once and holds its own from then on, so a choice made in
+        // the Tegn window while a prompt waits does not mix with the answers. Each answer goes
+        // into the state and the window at once.
+        Maybe<int> heldDn = state.ActiveDn;
+        return state.ActiveSystem
+            .Match(
+                active => Maybe.From((System: active, Dn: heldDn)),
+                () => PromptSystemDE(editor).Map(chosen =>
+                {
+                    ShowSystemDE(state, chosen, Maybe<int>.None);
+                    return (System: chosen, Dn: Maybe<int>.None);
+                }))
+            .Bind(size => size.Dn.Match(
+                dn => Maybe.From((size.System, Dn: dn)),
+                () => PromptDnDE(editor, size.System).Bind(dn => ShowPairDE(editor, state, size.System, dn))));
     }
+
+    /// <summary>Makes an answered system active, with <paramref name="dn"/> when it has that DN,
+    /// and shows it in the Tegn window.</summary>
+    private static void ShowSystemDE(PipePlanDEState state, PipePlanDESystem system, Maybe<int> dn)
+    {
+        state.ChooseSystem(system, dn);
+        PipePlanDERuntime.SizePalette.RebindTo(state);
+    }
+
+    /// <summary>Makes PDDRAW's pair active and shows it in the Tegn window, over whatever was
+    /// picked there while a prompt waited.</summary>
+    private static Maybe<(PipePlanDESystem System, int Dn)> ShowPairDE(
+        Editor editor, PipePlanDEState state, PipePlanDESystem system, int dn) =>
+        state.Choose(system, dn).Match(
+            () =>
+            {
+                PipePlanDERuntime.SizePalette.RebindTo(state);
+                return Maybe.From((System: system, Dn: dn));
+            },
+            error =>
+            {
+                ReportDE(editor, error.Message);
+                return Maybe<(PipePlanDESystem System, int Dn)>.None;
+            });
 
     private static Maybe<PipePlanDESystem> PromptSystemDE(Editor editor)
     {
@@ -225,21 +248,19 @@ public partial class Intersect
             AllowZero = false
         };
 
-        while (true)
+        PromptIntegerResult result = editor.GetInteger(options);
+        if (result.Status != PromptStatus.OK)
         {
-            PromptIntegerResult result = editor.GetInteger(options);
-            if (result.Status != PromptStatus.OK)
-            {
-                return Maybe<int>.None;
-            }
-
-            if (system.Dns.Contains(result.Value))
-            {
-                return Maybe.From(result.Value);
-            }
-
-            ReportDE(editor, $"DN {result.Value} findes ikke for {system.Name}.");
+            return Maybe<int>.None;
         }
+
+        return system.CheckDn(result.Value).Match(
+            dn => Maybe.From(dn),
+            error =>
+            {
+                ReportDE(editor, error.Message);
+                return PromptDnDE(editor, system);
+            });
     }
 
     /// <summary>Draws one run of <paramref name="system"/> and <paramref name="dn"/>. True when
@@ -275,7 +296,7 @@ public partial class Intersect
             return PromptSystemDE(editor).Match(
                 chosen =>
                 {
-                    state.ChooseSystem(chosen);
+                    ShowSystemDE(state, chosen, Maybe.From(dn));
                     return true;
                 },
                 () =>
@@ -291,16 +312,19 @@ public partial class Intersect
             return false;
         }
 
-        CollectCenterline(document, system, dn, parameters, tableRmin, first.Value).Tap(centreline =>
-        {
-            if (centreline.Points.Count < 2)
+        CollectCenterline(document, system, dn, parameters, tableRmin, first.Value).Match(
+            centreline =>
             {
-                ReportDE(editor, "Færre end to punkter — intet tegnet.");
-                return;
-            }
+                if (centreline.Points.Count < 2)
+                {
+                    ReportDE(editor, "Færre end to punkter — intet tegnet.");
+                    return;
+                }
 
-            BakeDE(document, system, dn, parameters, centreline, state.ActiveDepth);
-        });
+                BakeDE(document, system, dn, parameters, centreline, state.ActiveDepth);
+            },
+            // Cancelled: CollectCenterline has said so.
+            () => { });
         return false;
     }
 
@@ -833,7 +857,10 @@ public partial class Intersect
     }
 
     private static void RunAddVertexModeDE(Document document, PipePlanDEEditSession session) =>
-        PromptInsertRadiusDE(document, session).Tap(radius => RunAddVertexLoopDE(document, session, radius));
+        PromptInsertRadiusDE(document, session).Match(
+            radius => RunAddVertexLoopDE(document, session, radius),
+            // Cancelled, or the DN has no radius: PromptInsertRadiusDE has said so.
+            () => { });
 
     private static void RunAddVertexLoopDE(Document document, PipePlanDEEditSession session, double radius)
     {

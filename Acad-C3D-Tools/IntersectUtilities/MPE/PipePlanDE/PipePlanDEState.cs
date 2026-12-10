@@ -1,4 +1,5 @@
 using CSharpFunctionalExtensions;
+using Norsyn.AecPropertySets;
 
 namespace IntersectUtilities.MPE.PipePlanDE;
 
@@ -20,18 +21,32 @@ internal sealed class PipePlanDEState : IDisposable
     /// trench. Defaults to Shallow (≤ 1.3 m → B), the common case.</summary>
     public PipePlanDETrenchDepth ActiveDepth { get; set; } = PipePlanDETrenchDepth.Shallow;
 
-    /// <summary>Makes <paramref name="system"/> active. The DN stays when the system has it;
-    /// otherwise there is none until the user picks one.</summary>
-    public void ChooseSystem(PipePlanDESystem system)
+    /// <summary>Makes <paramref name="system"/> active with <paramref name="dn"/> when the system
+    /// has it; otherwise with no DN until the user picks one.</summary>
+    public void ChooseSystem(PipePlanDESystem system, Maybe<int> dn)
     {
         ActiveSystem = Maybe.From(system);
-        ActiveDn = ActiveDn.Where(system.Dns.Contains);
+        ActiveDn = dn.Where(system.Dns.Contains);
     }
 
-    /// <summary>Makes <paramref name="dn"/> the DN to draw. Callers offer only the active
-    /// system's DNs; any other leaves no DN.</summary>
-    public void ChooseDn(int dn) =>
-        ActiveDn = ActiveSystem.Where(system => system.Dns.Contains(dn)).Map(_ => dn);
+    /// <summary>Makes <paramref name="system"/> and <paramref name="dn"/> the active pair. Fails,
+    /// changing nothing, when the system has no such DN.</summary>
+    public UnitResult<AecError> Choose(PipePlanDESystem system, int dn) =>
+        system.CheckDn(dn).Match(
+            accepted =>
+            {
+                ActiveSystem = Maybe.From(system);
+                ActiveDn = Maybe.From(accepted);
+                return UnitResult.Success<AecError>();
+            },
+            error => UnitResult.Failure(error));
+
+    /// <summary>Makes <paramref name="dn"/> the DN of the active system. Fails, changing nothing,
+    /// when no system is active or it has no such DN.</summary>
+    public UnitResult<AecError> ChooseDn(int dn) =>
+        ActiveSystem.Match(
+            system => Choose(system, dn),
+            () => UnitResult.Failure(AecError.Value("Vælg et system først.")));
 
     public void Dispose()
     {

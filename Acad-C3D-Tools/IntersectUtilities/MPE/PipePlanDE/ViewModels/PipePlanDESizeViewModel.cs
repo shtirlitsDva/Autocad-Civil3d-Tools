@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CSharpFunctionalExtensions;
 using IntersectUtilities.MPE.PipePlan;
+using Norsyn.AecPropertySets;
 
 namespace IntersectUtilities.MPE.PipePlanDE.ViewModels;
 
@@ -49,7 +50,10 @@ internal sealed partial class PipePlanDESizeViewModel : PipePlanDEStatusViewMode
 
     partial void OnIsDeepChanged(bool value)
     {
-        _state.Tap(state => state.ActiveDepth = value ? PipePlanDETrenchDepth.Deep : PipePlanDETrenchDepth.Shallow);
+        _state.Match(
+            state => state.ActiveDepth = value ? PipePlanDETrenchDepth.Deep : PipePlanDETrenchDepth.Shallow,
+            // Before the first rebind: the box is set from the state when one is bound.
+            () => { });
 
         if (!_suppressSelectionSideEffects)
         {
@@ -66,16 +70,22 @@ internal sealed partial class PipePlanDESizeViewModel : PipePlanDEStatusViewMode
             return;
         }
 
-        Maybe.From(value).Tap(system => _state.Tap(state =>
-        {
-            state.ChooseSystem(system);
-            RestoreSelectionFromState();
-            SetStatus(
-                state.ActiveDn.Match(
-                    dn => $"Aktivt system: {system.Name}, DN {dn}. Kør PDDRAW.",
-                    () => $"Aktivt system: {system.Name}. Vælg en dimension."),
-                PipePlanStatusKind.Ok);
-        }));
+        Maybe.From(value).Match(
+            system => _state.Match(
+                state =>
+                {
+                    state.ChooseSystem(system, state.ActiveDn);
+                    RestoreSelectionFromState();
+                    SetStatus(
+                        state.ActiveDn.Match(
+                            dn => $"Aktivt system: {system.Name}, DN {dn}. Kør PDDRAW.",
+                            () => $"Aktivt system: {system.Name}. Vælg en dimension."),
+                        PipePlanStatusKind.Ok);
+                },
+                () => SetStatus("Ingen aktiv tegning.", PipePlanStatusKind.Warning)),
+            // The box is cleared only by RestoreSelectionFromState, under the suppression
+            // above: no choice was made.
+            () => { });
     }
 
     partial void OnSelectedDnChanged(PipePlanDEDnVm? value)
@@ -85,11 +95,17 @@ internal sealed partial class PipePlanDESizeViewModel : PipePlanDEStatusViewMode
             return;
         }
 
-        Maybe.From(value).Tap(chosen =>
-        {
-            _state.Tap(state => state.ChooseDn(chosen.Dn));
-            SetStatus($"Aktiv dimension: DN {chosen.Dn}. Kør PDDRAW.", PipePlanStatusKind.Ok);
-        });
+        // The status names a DN only once the state holds it.
+        Maybe.From(value).Match(
+            chosen => _state
+                .ToResult(AecError.Value("Ingen aktiv tegning."))
+                .Bind(state => state.ChooseDn(chosen.Dn))
+                .Match(
+                    () => SetStatus($"Aktiv dimension: DN {chosen.Dn}. Kør PDDRAW.", PipePlanStatusKind.Ok),
+                    error => SetStatus(error.Message, PipePlanStatusKind.Warning)),
+            // The box is cleared only by RestoreSelectionFromState, under the suppression
+            // above: no choice was made.
+            () => { });
     }
 
     private void RestoreSelectionFromState()
