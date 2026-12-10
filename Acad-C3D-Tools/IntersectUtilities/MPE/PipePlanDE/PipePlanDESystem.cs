@@ -21,7 +21,8 @@ internal sealed class PipePlanDESystem
         string layerToken,
         string storeName,
         IReadOnlyList<PipePlanDEStandardRow> rows,
-        Func<int, Maybe<double>> minRadius)
+        Func<int, Maybe<double>> minRadius,
+        double trenchArcStep)
     {
         Name = name;
         _layerToken = layerToken;
@@ -29,14 +30,18 @@ internal sealed class PipePlanDESystem
         Rows = rows;
         Dns = rows.Select(row => row.Dn).ToList();
         _minRadius = minRadius;
+        TrenchArcStep = trenchArcStep;
     }
 
-    /// <summary>Today's steel table; its values live where they always have.</summary>
+    /// <summary>Today's steel table; its values live where they always have. Its bends
+    /// (R ≥ 17 m) are sampled every 2 m, which keeps the chord error under 3 cm.</summary>
     public static readonly PipePlanDESystem Isoplus = new(
-        "Isoplus", "DN", "PIPEPLANDE_PARAMS", PipePlanDEStandardTable.Rows, PipePlanDEBendRadiusTable.MinRadius);
+        "Isoplus", "DN", "PIPEPLANDE_PARAMS", PipePlanDEStandardTable.Rows, PipePlanDEBendRadiusTable.MinRadius, 2.0);
 
+    /// <summary>BRUGG CASAFLEX UNO. Its bends (R ≈ 1.1 to 1.6 m at the centreline) are sampled
+    /// every 0.1 m, which keeps the chord error near 1 mm.</summary>
     public static readonly PipePlanDESystem Casaflex = new(
-        "CASAFLEX", "CASAFLEX", "PIPEPLANDE_PARAMS_CASAFLEX", PipePlanDECasaflexTable.Rows, PipePlanDECasaflexTable.MinRadius);
+        "CASAFLEX", "CASAFLEX", "PIPEPLANDE_PARAMS_CASAFLEX", PipePlanDECasaflexTable.Rows, PipePlanDECasaflexTable.MinRadius, 0.1);
 
     public static IReadOnlyList<PipePlanDESystem> All { get; } = [Isoplus, Casaflex];
 
@@ -50,6 +55,10 @@ internal sealed class PipePlanDESystem
 
     /// <summary>The DNs of <see cref="Rows"/>, in row order: the sizes PDDRAW offers.</summary>
     public IReadOnlyList<int> Dns { get; }
+
+    /// <summary>The longest step (metres) along a bend when PDTRENCH samples a centreline, so
+    /// that the trench follows this system's tightest bend.</summary>
+    public double TrenchArcStep { get; }
 
     public static Maybe<PipePlanDESystem> FromName(string name) =>
         All.TryFirst(system => string.Equals(system.Name, name, StringComparison.Ordinal));

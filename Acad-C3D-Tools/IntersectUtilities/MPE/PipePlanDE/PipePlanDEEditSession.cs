@@ -78,34 +78,41 @@ internal sealed class PipePlanDEEditSession : IDisposable
     /// system's row for the run's DN.</summary>
     public static Result<PipePlanDEEditSession, AecError> CreateFrom(Document document, ObjectId pickedId)
     {
-        int dn;
-        PipePlanDETrenchDepth depth;
-        Maybe<string> token;
-        PipePlanDEAuthoring authoring;
-        ObjectId centreId, fremId, returId;
-        Result<PipePlanDESystem, AecError> runSystem;
-
+        Result<FoundRun, AecError> found;
         using (Transaction tx = document.Database.TransactionManager.StartTransaction())
         {
-            if (!PipePlanDERunLocator.TryFindRun(document.Database, tx, pickedId,
-                    out centreId, out fremId, out returId, out PipePlanDEStoredData? centreData, out string error) || centreData?.Authoring is null)
-            {
-                tx.Commit();
-                return Result.Failure<PipePlanDEEditSession, AecError>(AecError.Drawing(error));
-            }
-
-            dn = centreData.Dn;
-            depth = centreData.Depth;
-            token = Maybe.From(centreData.Token);
-            authoring = centreData.Authoring;
-            runSystem = PipePlanDERunSystem.Read((Polyline)tx.GetObject(centreId, OpenMode.ForRead), tx);
+            found = FindRun(document.Database, tx, pickedId);
             tx.Commit();
         }
 
-        return runSystem.Bind(system => PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
-            .ToResult(AecError.Drawing($"Ingen parametre for DN {dn}."))
-            .Map(parameters => new PipePlanDEEditSession(document, centreId, fremId, returId, token, system, dn, depth,
-                authoring.Flip, parameters, authoring.ControlPoints, authoring.RMinRadii)));
+        return found.Bind(run => PipePlanDEParameterStore.GetEffective(document.Database, run.PipeSystem, run.Data.Dn)
+            .ToResult(AecError.Drawing($"Ingen parametre for DN {run.Data.Dn}."))
+            .Map(parameters => new PipePlanDEEditSession(document, run.CentreId, run.FremId, run.ReturId,
+                Maybe.From(run.Data.Token), run.PipeSystem, run.Data.Dn, run.Data.Depth, run.Authoring.Flip, parameters,
+                run.Authoring.ControlPoints, run.Authoring.RMinRadii)));
+    }
+
+    /// <summary>The run of the picked polyline, its centreline's data and authoring, and its system.</summary>
+    private sealed record FoundRun(
+        ObjectId CentreId, ObjectId FremId, ObjectId ReturId,
+        PipePlanDEStoredData Data, PipePlanDEAuthoring Authoring, PipePlanDESystem PipeSystem);
+
+    private static Result<FoundRun, AecError> FindRun(Database db, Transaction tx, ObjectId pickedId)
+    {
+        if (!PipePlanDERunLocator.TryFindRun(db, tx, pickedId,
+                out ObjectId centreId, out ObjectId fremId, out ObjectId returId,
+                out PipePlanDEStoredData? centreData, out string error))
+        {
+            return Result.Failure<FoundRun, AecError>(AecError.Drawing(error));
+        }
+
+        // TryFindRun succeeds only with the centreline's data and its authoring; its out
+        // parameter is nullable, so they come in as Maybe.
+        return Maybe.From(centreData)
+            .Bind(data => Maybe.From(data.Authoring).Map(authoring => (Data: data, Authoring: authoring)))
+            .ToResult(AecError.Drawing("Løbet mangler redigerbare data (kontrolpunkter). Tegn det igen."))
+            .Bind(centre => PipePlanDERunSystem.Read((Polyline)tx.GetObject(centreId, OpenMode.ForRead), tx)
+                .Map(system => new FoundRun(centreId, fremId, returId, centre.Data, centre.Authoring, system)));
     }
 
     public void ShowHandles()
@@ -298,31 +305,30 @@ internal sealed class PipePlanDEEditSession : IDisposable
             return UnitResult.Failure(AecError.Value(candidate.Message));
         }
 
+        Result<PipePlanDEWrittenRun, AecError> written;
+
         using DocumentLock documentLock = _document.LockDocument();
         using Transaction tx = _document.Database.TransactionManager.StartTransaction();
         try
         {
             PipePlanDERunLocator.EraseRun(tx, _centreId, _fremId, _returId);
-            return PipePlanDEPolylineWriter.Write(_document.Database, tx, _system, candidate.ControlPoints, candidate.RMinRadii,
-                    _dn, _parameters, _flip, straight: false, _depth, _token)
-                .Match(
-                    run =>
-                    {
-                        tx.Commit();
-                        Adopt(run, candidate);
-                        return UnitResult.Success<AecError>();
-                    },
-                    error =>
-                    {
-                        tx.Abort();
-                        return UnitResult.Failure(error);
-                    });
+            written = PipePlanDEPolylineWriter.Write(_document.Database, tx, _system, candidate.ControlPoints,
+                candidate.RMinRadii, _dn, _parameters, _flip, straight: false, _depth, _token);
+            written.Match(_ => tx.Commit(), _ => tx.Abort());
         }
         catch
         {
             tx.Abort();
             throw;
         }
+
+        return written.Match(
+            run =>
+            {
+                Adopt(run, candidate);
+                return UnitResult.Success<AecError>();
+            },
+            error => UnitResult.Failure(error));
     }
 
     private void Adopt(PipePlanDEWrittenRun run, PipePlanDEEditCandidate candidate)

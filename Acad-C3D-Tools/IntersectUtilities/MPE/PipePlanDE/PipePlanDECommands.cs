@@ -443,30 +443,25 @@ public partial class Intersect
         PipePlanDECenterlineInput centreline, PipePlanDETrenchDepth depth)
     {
         Editor editor = document.Editor;
+        Result<PipePlanDEWrittenRun, AecError> written;
 
         using DocumentLock documentLock = document.LockDocument();
         using Transaction transaction = document.Database.TransactionManager.StartTransaction();
         try
         {
-            PipePlanDEPolylineWriter.Write(document.Database, transaction, system, centreline.Points, centreline.Radii, dn,
-                    parameters, centreline.Flip, centreline.Straight, depth, Maybe<string>.None)
-                .Match(
-                    _ =>
-                    {
-                        transaction.Commit();
-                        ReportDE(editor, $"Tegnet DN {dn}: centerlinje + frem/retur ({centreline.Points.Count} hjørner{(centreline.Straight ? ", skarpe hjørner" : "")}).");
-                    },
-                    error =>
-                    {
-                        transaction.Abort();
-                        ReportDE(editor, $"Kunne ikke tegne: {error.Message}");
-                    });
+            written = PipePlanDEPolylineWriter.Write(document.Database, transaction, system, centreline.Points,
+                centreline.Radii, dn, parameters, centreline.Flip, centreline.Straight, depth, Maybe<string>.None);
+            written.Match(_ => transaction.Commit(), _ => transaction.Abort());
         }
         catch
         {
             transaction.Abort();
             throw;
         }
+
+        written.Match(
+            _ => ReportDE(editor, $"Tegnet DN {dn}: centerlinje + frem/retur ({centreline.Points.Count} hjørner{(centreline.Straight ? ", skarpe hjørner" : "")})."),
+            error => ReportDE(editor, $"Kunne ikke tegne: {error.Message}"));
     }
 
     private static void ExecuteTrenchDE(Document document)
@@ -492,6 +487,7 @@ public partial class Intersect
         try
         {
             List<PipePlanDETrenchRun> runs = new();
+            List<string> causes = new();
             int skipped = 0;
             foreach (ObjectId id in selection.Value.GetObjectIds())
             {
@@ -508,30 +504,49 @@ public partial class Intersect
                     continue;
                 }
 
-                // The run's own system gives the row; a run of an unknown system is skipped.
+                // The run's own system gives the row and how finely its bends are sampled; a run
+                // whose system or row cannot be read is skipped and the cause reported.
                 // Depth (baked at PDDRAW time) picks the Regelgrabenbreite: ≤ 1.3 m → B,
                 // > 1.3 m → the wider B1. Each axis may use a different width.
                 int dn = data.Dn;
                 bool deep = data.Depth == PipePlanDETrenchDepth.Deep;
                 PipePlanDERunSystem.Read(polyline, transaction)
+                    .Bind(system => PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
+                        .ToResult(AecError.Drawing($"Ingen parametre for DN {dn}."))
+                        .Map(parameters => (Width: deep ? parameters.B1 : parameters.B, ArcStep: system.TrenchArcStep)))
                     .Match(
-                        system => PipePlanDEParameterStore.GetEffective(document.Database, system, dn),
-                        _ => Maybe<PipePlanDEParameters>.None)
-                    .Map(parameters => deep ? parameters.B1 : parameters.B)
-                    .Bind(trenchWidth =>
-                    {
-                        List<Point3d> axisPoints = DensifyAxis(polyline);
-                        return axisPoints.Count >= 2
-                            ? Maybe.From(new PipePlanDETrenchRun(axisPoints, trenchWidth))
-                            : Maybe<PipePlanDETrenchRun>.None;
-                    })
-                    .Match(runs.Add, () => skipped++);
+                        trench =>
+                        {
+                            List<Point3d> axisPoints = DensifyAxis(polyline, trench.ArcStep);
+                            if (axisPoints.Count >= 2)
+                            {
+                                runs.Add(new PipePlanDETrenchRun(axisPoints, trench.Width));
+                            }
+                            else
+                            {
+                                skipped++;
+                            }
+                        },
+                        error =>
+                        {
+                            skipped++;
+                            causes.Add(error.Message);
+                        });
+            }
+
+            foreach (string cause in causes.Distinct())
+            {
+                ReportDE(editor, cause);
             }
 
             if (runs.Count == 0)
             {
                 transaction.Commit();
-                ReportDE(editor, "Ingen gyldige akse-polylinjer valgt (vælg 0-Centerline, ikke rør).");
+                if (causes.Count == 0)
+                {
+                    ReportDE(editor, "Ingen gyldige akse-polylinjer valgt (vælg 0-Centerline, ikke rør).");
+                }
+
                 return;
             }
 
@@ -555,13 +570,12 @@ public partial class Intersect
         }
     }
 
-    // Samples the axis polyline into points, subdividing ARC segments so the trench buffer
-    // follows the filleted centreline instead of cutting across the arc's chord. Straight
-    // segments keep just their endpoints.
-    private static List<Point3d> DensifyAxis(Polyline polyline)
+    // Samples the axis polyline into points, subdividing ARC segments at most maxArcChord
+    // (the run's system's PipePlanDESystem.TrenchArcStep) apart so the trench buffer follows
+    // the filleted centreline instead of cutting across the arc's chord. Straight segments
+    // keep just their endpoints.
+    private static List<Point3d> DensifyAxis(Polyline polyline, double maxArcChord)
     {
-        const double maxArcChord = 2.0; // m — keeps arc chord error < ~5 cm at R = 13 m.
-
         List<Point3d> points = new();
         int vertexCount = polyline.NumberOfVertices;
         int segmentCount = polyline.Closed ? vertexCount : vertexCount - 1;
@@ -999,8 +1013,8 @@ public partial class Intersect
         List<Point3d> drawCps = reverse ? Enumerable.Reverse(cps).ToList() : cps.ToList();
         List<double> drawRadii = reverse ? Enumerable.Reverse(session.RMinRadii).ToList() : session.RMinRadii.ToList();
 
-        double? manualRadius = null;
-        double Effective() => manualRadius ?? tableRmin;
+        Maybe<double> manualRadius = Maybe<double>.None;
+        double Effective() => manualRadius.Match(m => m, () => tableRmin);
 
         // Rebuild the full run (stored orientation) from the working lists, optionally with a
         // trailing candidate; the newly-interior second-to-last corner snapshots Effective().
@@ -1041,7 +1055,7 @@ public partial class Intersect
                 PromptDoubleResult r = editor.GetDouble(opts);
                 if (r.Status == PromptStatus.None)
                 {
-                    ReportDE(editor, manualRadius is double mm ? $"Radius {mm:0.###} m valgt." : "Radius uændret.");
+                    ReportDE(editor, manualRadius.Match(mm => $"Radius {mm:0.###} m valgt.", () => "Radius uændret."));
                     return;
                 }
 
@@ -1054,7 +1068,7 @@ public partial class Intersect
                 session.CheckRadius(r.Value).Match(
                     value =>
                     {
-                        manualRadius = value;
+                        manualRadius = Maybe.From(value);
                         ReportDE(editor, $"Radius {value:0.###} m for følgende hjørner.");
                     },
                     error => ReportDE(editor, error.Message));
@@ -1073,7 +1087,7 @@ public partial class Intersect
                 return session.BuildRawCandidate(fc, fr);
             }))
             {
-                string radLabel = manualRadius is double m ? $"R={m:0.###}" : $"R={tableRmin:0.###}(std)";
+                string radLabel = manualRadius.Match(m => $"R={m:0.###}", () => $"R={tableRmin:0.###}(std)");
                 PromptPointOptions options = new($"\nFortsæt: næste punkt [{radLabel}] [Radius/Default] (Ctrl=snap), Enter afslutter: ")
                 {
                     BasePoint = drawCps[^1],
@@ -1093,7 +1107,7 @@ public partial class Intersect
                 }
                 else if (string.Equals(next.StringResult, "Default", StringComparison.OrdinalIgnoreCase))
                 {
-                    manualRadius = null;
+                    manualRadius = Maybe<double>.None;
                     ReportDE(editor, $"Standard-bukkeradius gendannet (DN {session.Dn}: {tableRmin:0.###} m).");
                 }
 
