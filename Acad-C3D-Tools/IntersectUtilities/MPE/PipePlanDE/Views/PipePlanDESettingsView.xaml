@@ -59,7 +59,8 @@
 
                 <TabControl.ItemTemplate>
                     <DataTemplate>
-                        <TextBlock Text="{Binding Name}" />
+                        <!-- The theme's implicit TextBlock style does not reach into a template: named here. -->
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource {x:Type TextBlock}}" />
                     </DataTemplate>
                 </TabControl.ItemTemplate>
 
@@ -68,7 +69,8 @@
                         <StackPanel>
 
                             <GroupBox Header="Status">
-                                <TextBlock Text="{Binding Status}" Foreground="{Binding StatusColor}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Status}" Foreground="{Binding StatusColor}" TextWrapping="Wrap"
+                                           Style="{StaticResource {x:Type TextBlock}}" />
                             </GroupBox>
 
                             <GroupBox Header="Parametertabel (m)">

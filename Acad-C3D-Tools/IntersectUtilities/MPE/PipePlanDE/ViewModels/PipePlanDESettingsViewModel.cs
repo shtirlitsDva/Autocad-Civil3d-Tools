@@ -5,6 +5,7 @@ using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CSharpFunctionalExtensions;
 using IntersectUtilities.MPE.PipePlan;
 
 namespace IntersectUtilities.MPE.PipePlanDE.ViewModels;
@@ -140,13 +141,12 @@ internal sealed partial class PipePlanDESystemTableViewModel : PipePlanDEStatusV
     private void LoadRows()
     {
         Rows.Clear();
-        Database? db = GetActiveDatabase();
 
-        IReadOnlyList<PipePlanDEParameterEntry> entries = db is not null
-            ? PipePlanDEParameterStore.EnumerateAll(db, _system)
-            : _system.Rows
+        IReadOnlyList<PipePlanDEParameterEntry> entries = ActiveDatabase().Match(
+            db => PipePlanDEParameterStore.EnumerateAll(db, _system),
+            () => _system.Rows
                 .Select(r => new PipePlanDEParameterEntry(r.Dn, r.Label, r.Parameters, IsOverride: false))
-                .ToList();
+                .ToList());
 
         foreach (PipePlanDEParameterEntry entry in entries)
         {
@@ -154,8 +154,9 @@ internal sealed partial class PipePlanDESystemTableViewModel : PipePlanDEStatusV
         }
     }
 
-    private static Database? GetActiveDatabase()
-        => Application.DocumentManager.MdiActiveDocument?.Database;
+    // None while no drawing is open (AutoCAD's start tab): the table then shows the defaults.
+    private static Maybe<Database> ActiveDatabase() =>
+        Maybe.From(Application.DocumentManager.MdiActiveDocument).Map(document => document.Database);
 }
 
 internal sealed class PipePlanDEParamRowVm
