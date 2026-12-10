@@ -75,7 +75,7 @@ internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusView
         int saved = toSave.Count;
         using (doc.LockDocument())
         {
-            PipePlanDEParameterStore.SetMany(db, toSave);
+            PipePlanDEParameterStore.SetMany(db, PipePlanDESystem.Isoplus, toSave);
         }
 
         // Only refresh from the store when everything saved cleanly. On any failure we
@@ -105,7 +105,7 @@ internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusView
         Database db = doc.Database;
         using (doc.LockDocument())
         {
-            PipePlanDEParameterStore.ResetAll(db);
+            PipePlanDEParameterStore.ResetAll(db, PipePlanDESystem.Isoplus);
         }
 
         LoadRows();
@@ -118,7 +118,7 @@ internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusView
         Database? db = GetActiveDatabase();
 
         IReadOnlyList<PipePlanDEParameterEntry> entries = db is not null
-            ? PipePlanDEParameterStore.EnumerateAll(db)
+            ? PipePlanDEParameterStore.EnumerateAll(db, PipePlanDESystem.Isoplus)
             : PipePlanDEStandardTable.Rows
                 .Select(r => new PipePlanDEParameterEntry(r.Dn, r.Label, r.Parameters, IsOverride: false))
                 .ToList();

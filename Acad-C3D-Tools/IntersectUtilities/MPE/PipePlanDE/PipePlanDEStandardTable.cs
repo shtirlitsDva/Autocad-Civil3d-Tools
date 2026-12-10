@@ -41,22 +41,4 @@ internal static class PipePlanDEStandardTable
         => new(dn, label, new PipePlanDEParameters(values));
 
     public static IReadOnlyList<PipePlanDEStandardRow> Rows => _rows;
-
-    public static bool TryGet(int dn, out PipePlanDEStandardRow row)
-    {
-        foreach (PipePlanDEStandardRow candidate in _rows)
-        {
-            if (candidate.Dn == dn)
-            {
-                row = candidate;
-                return true;
-            }
-        }
-
-        row = null!;
-        return false;
-    }
-
-    public static PipePlanDEParameters? DefaultFor(int dn)
-        => TryGet(dn, out PipePlanDEStandardRow row) ? row.Parameters : null;
 }

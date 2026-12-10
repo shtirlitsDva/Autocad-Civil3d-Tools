@@ -1,3 +1,5 @@
+using CSharpFunctionalExtensions;
+
 namespace IntersectUtilities.MPE.PipePlanDE;
 
 /// <summary>
@@ -10,8 +12,8 @@ namespace IntersectUtilities.MPE.PipePlanDE;
 /// Transcribed from the manufacturer's "Min. elastisk bukkeradius" table, which is
 /// indexed by steel outer diameter (26.9 mm = DN20 … 508 mm = DN500). The DN20 row
 /// (13 m) is omitted because DN20 is not a PDDRAW drawing size; DN600 has no published
-/// value and uses 305 m. Every DN in <see cref="PipePlanDEStandardTable.SelectableDns"/>
-/// is covered, so a selectable size never lacks a radius.
+/// value and uses 305 m. Every DN of <see cref="PipePlanDEStandardTable.Rows"/>
+/// is covered, so an Isoplus size never lacks a radius.
 /// </summary>
 internal static class PipePlanDEBendRadiusTable
 {
@@ -38,60 +40,6 @@ internal static class PipePlanDEBendRadiusTable
 
     /// <summary>Minimum elastic bending radius in metres for the steel medium pipe of
     /// the given nominal DN.</summary>
-    public static bool TryGet(int dn, out double rMinMetres) => _radii.TryGetValue(dn, out rMinMetres);
-
-    /// <summary>
-    /// Builds the default per-vertex inner-pipe bending-radius array for a run of
-    /// <paramref name="count"/> control points: 0 at both endpoints (endpoints never
-    /// bend), the DN's table R_min at every interior corner. Returns false when the DN
-    /// has no published radius.
-    /// </summary>
-    public static bool TryDefaultRadii(int dn, int count, out double[] radii, out string error)
-    {
-        radii = [];
-        error = string.Empty;
-        if (!TryGet(dn, out double rMin))
-        {
-            error = $"Ingen bukkeradius for DN {dn}.";
-            return false;
-        }
-
-        radii = new double[Math.Max(0, count)];
-        for (int i = 0; i < radii.Length; i++)
-        {
-            radii[i] = (i == 0 || i == radii.Length - 1) ? 0.0 : rMin;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Enforces the physical floor: an inner-pipe bending radius may not be smaller than
-    /// the DN's minimum elastic bending radius. Returns false (with a Danish message)
-    /// when <paramref name="value"/> is below R_min or non-positive.
-    /// </summary>
-    public static bool Validate(int dn, double value, out string error)
-    {
-        error = string.Empty;
-        if (!TryGet(dn, out double rMin))
-        {
-            error = $"Ingen bukkeradius for DN {dn}.";
-            return false;
-        }
-
-        if (!(value > 0.0))
-        {
-            error = "Radius skal være > 0.";
-            return false;
-        }
-
-        // Small tolerance so a radius typed exactly as the table value is accepted.
-        if (value < rMin - 1e-6)
-        {
-            error = $"Radius {value:0.###} m er under min. elastisk bukkeradius for DN {dn} ({rMin:0.###} m).";
-            return false;
-        }
-
-        return true;
-    }
+    public static Maybe<double> MinRadius(int dn) =>
+        _radii.TryGetValue(dn, out double rMinMetres) ? Maybe.From(rMinMetres) : Maybe<double>.None;
 }

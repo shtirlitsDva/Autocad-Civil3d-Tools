@@ -1,7 +1,9 @@
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
+using CSharpFunctionalExtensions;
 using IntersectUtilities.MPE.PipePlan;
+using Norsyn.AecPropertySets;
 
 namespace IntersectUtilities.MPE.PipePlanDE;
 
@@ -23,7 +25,9 @@ internal sealed record PipePlanDEEditCandidate(
 internal sealed class PipePlanDEEditSession : IDisposable
 {
     private readonly Document _document;
-    private readonly string _token;
+    // Always present: PipePlanDERunLocator refuses a run without a token.
+    private readonly Maybe<string> _token;
+    private readonly PipePlanDESystem _system;
     private readonly int _dn;
     private readonly PipePlanDETrenchDepth _depth;
     private readonly bool _flip;
@@ -41,7 +45,7 @@ internal sealed class PipePlanDEEditSession : IDisposable
 
     private PipePlanDEEditSession(
         Document document, ObjectId centreId, ObjectId fremId, ObjectId returId,
-        string token, int dn, PipePlanDETrenchDepth depth, bool flip,
+        Maybe<string> token, PipePlanDESystem system, int dn, PipePlanDETrenchDepth depth, bool flip,
         PipePlanDEParameters parameters, IReadOnlyList<Point3d> controlPoints, IReadOnlyList<double> rMinRadii)
     {
         _document = document;
@@ -49,6 +53,7 @@ internal sealed class PipePlanDEEditSession : IDisposable
         _fremId = fremId;
         _returId = returId;
         _token = token;
+        _system = system;
         _dn = dn;
         _depth = depth;
         _flip = flip;
@@ -69,43 +74,38 @@ internal sealed class PipePlanDEEditSession : IDisposable
     public IReadOnlyList<double> RMinRadii => _rMinRadii;
     public string SizeLabel => $"DN {_dn}";
 
-    public static bool TryCreateFrom(Document document, ObjectId pickedId, out PipePlanDEEditSession? session, out string error)
+    /// <summary>The session for the run of the picked polyline, with the run's system and that
+    /// system's row for the run's DN.</summary>
+    public static Result<PipePlanDEEditSession, AecError> CreateFrom(Document document, ObjectId pickedId)
     {
-        session = null;
-        error = string.Empty;
-
         int dn;
         PipePlanDETrenchDepth depth;
-        string token;
+        Maybe<string> token;
         PipePlanDEAuthoring authoring;
         ObjectId centreId, fremId, returId;
+        Result<PipePlanDESystem, AecError> runSystem;
 
         using (Transaction tx = document.Database.TransactionManager.StartTransaction())
         {
             if (!PipePlanDERunLocator.TryFindRun(document.Database, tx, pickedId,
-                    out centreId, out fremId, out returId, out PipePlanDEStoredData? centreData, out error) || centreData?.Authoring is null)
+                    out centreId, out fremId, out returId, out PipePlanDEStoredData? centreData, out string error) || centreData?.Authoring is null)
             {
                 tx.Commit();
-                return false;
+                return Result.Failure<PipePlanDEEditSession, AecError>(AecError.Drawing(error));
             }
 
             dn = centreData.Dn;
             depth = centreData.Depth;
-            token = centreData.Token!;
+            token = Maybe.From(centreData.Token);
             authoring = centreData.Authoring;
+            runSystem = PipePlanDERunSystem.Read((Polyline)tx.GetObject(centreId, OpenMode.ForRead), tx);
             tx.Commit();
         }
 
-        PipePlanDEParameters? parameters = PipePlanDEParameterStore.GetEffective(document.Database, dn);
-        if (parameters is null)
-        {
-            error = $"Ingen parametre for DN {dn}.";
-            return false;
-        }
-
-        session = new PipePlanDEEditSession(document, centreId, fremId, returId, token, dn, depth, authoring.Flip,
-            parameters, authoring.ControlPoints, authoring.RMinRadii);
-        return true;
+        return runSystem.Bind(system => PipePlanDEParameterStore.GetEffective(document.Database, system, dn)
+            .ToResult(AecError.Drawing($"Ingen parametre for DN {dn}."))
+            .Map(parameters => new PipePlanDEEditSession(document, centreId, fremId, returId, token, system, dn, depth,
+                authoring.Flip, parameters, authoring.ControlPoints, authoring.RMinRadii)));
     }
 
     public void ShowHandles()
@@ -281,28 +281,21 @@ internal sealed class PipePlanDEEditSession : IDisposable
         return _pendingRadiusVertex.HasValue;
     }
 
-    /// <summary>Default insert radius = this DN's table R_min (already the floor).</summary>
-    public bool TryGetInsertRadius(out double radius, out string error)
-    {
-        error = string.Empty;
-        if (PipePlanDEBendRadiusTable.TryGet(_dn, out radius))
-        {
-            return true;
-        }
+    /// <summary>The run's system's smallest bend radius for its DN: the default radius at a
+    /// corner and the floor of every radius typed.</summary>
+    public Result<double, AecError> TableRadius() =>
+        _system.MinRadius(_dn).ToResult(AecError.Drawing($"Ingen bukkeradius for DN {_dn}."));
 
-        error = $"Ingen bukkeradius for DN {_dn}.";
-        return false;
-    }
+    /// <summary>A typed corner radius, accepted when at or above <see cref="TableRadius"/>.</summary>
+    public Result<double, AecError> CheckRadius(double value) => _system.CheckRadius(_dn, value);
 
     // --- Commit: erase the run and re-bake from the edited data ------------
 
-    public bool Commit(PipePlanDEEditCandidate candidate, out string error)
+    public UnitResult<AecError> Commit(PipePlanDEEditCandidate candidate)
     {
-        error = string.Empty;
         if (!candidate.Feasible)
         {
-            error = candidate.Message;
-            return false;
+            return UnitResult.Failure(AecError.Value(candidate.Message));
         }
 
         using DocumentLock documentLock = _document.LockDocument();
@@ -310,30 +303,38 @@ internal sealed class PipePlanDEEditSession : IDisposable
         try
         {
             PipePlanDERunLocator.EraseRun(tx, _centreId, _fremId, _returId);
-            if (!PipePlanDEPolylineWriter.TryWrite(_document.Database, tx, candidate.ControlPoints, candidate.RMinRadii,
-                    _dn, _parameters, _flip, straight: false, _depth, _token, out _, out ObjectId[] ids, out error))
-            {
-                tx.Abort();
-                return false;
-            }
-
-            tx.Commit();
-
-            _centreId = ids[0];
-            _fremId = ids[1];
-            _returId = ids[2];
-            _controlPoints.Clear();
-            _controlPoints.AddRange(candidate.ControlPoints);
-            _rMinRadii.Clear();
-            _rMinRadii.AddRange(candidate.RMinRadii);
-            _pendingRadiusVertex = null;
-            return true;
+            return PipePlanDEPolylineWriter.Write(_document.Database, tx, _system, candidate.ControlPoints, candidate.RMinRadii,
+                    _dn, _parameters, _flip, straight: false, _depth, _token)
+                .Match(
+                    run =>
+                    {
+                        tx.Commit();
+                        Adopt(run, candidate);
+                        return UnitResult.Success<AecError>();
+                    },
+                    error =>
+                    {
+                        tx.Abort();
+                        return UnitResult.Failure(error);
+                    });
         }
         catch
         {
             tx.Abort();
             throw;
         }
+    }
+
+    private void Adopt(PipePlanDEWrittenRun run, PipePlanDEEditCandidate candidate)
+    {
+        _centreId = run.CentreId;
+        _fremId = run.FremId;
+        _returId = run.ReturId;
+        _controlPoints.Clear();
+        _controlPoints.AddRange(candidate.ControlPoints);
+        _rMinRadii.Clear();
+        _rMinRadii.AddRange(candidate.RMinRadii);
+        _pendingRadiusVertex = null;
     }
 
     // --- Geometry helpers --------------------------------------------------

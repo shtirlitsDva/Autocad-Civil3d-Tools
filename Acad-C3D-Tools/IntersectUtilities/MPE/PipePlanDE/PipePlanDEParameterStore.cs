@@ -1,4 +1,5 @@
 using Autodesk.AutoCAD.DatabaseServices;
+using CSharpFunctionalExtensions;
 
 namespace IntersectUtilities.MPE.PipePlanDE;
 
@@ -9,28 +10,21 @@ internal sealed record PipePlanDEParameterEntry(
     bool IsOverride);
 
 /// <summary>
-/// Per-drawing overrides of the Regel-Grabenprofil parameters, stored in the
-/// Named Objects Dictionary under "PIPEPLANDE_PARAMS" — one Xrecord per DN row
-/// carrying the ten Real values in column order. Mirrors the storage pattern of
-/// <c>PipePlanRadiusStore</c>. The effective value for a DN is the override when
-/// present, otherwise the built-in <see cref="PipePlanDEStandardTable"/> default.
+/// Per-drawing overrides of the Regel-Grabenprofil parameters, per pipe system, stored in the
+/// Named Objects Dictionary under the system's <see cref="PipePlanDESystem.StoreName"/>
+/// ("PIPEPLANDE_PARAMS" for Isoplus, as before) — one Xrecord per DN row carrying the six
+/// input Reals in storage order. Mirrors the storage pattern of <c>PipePlanRadiusStore</c>.
+/// The effective value for a DN is the override when present, otherwise the system's default.
 /// </summary>
 internal static class PipePlanDEParameterStore
 {
-    private const string NodDictionaryName = "PIPEPLANDE_PARAMS";
+    public static Maybe<PipePlanDEParameters> GetEffective(Database db, PipePlanDESystem system, int dn) =>
+        ReadOverride(db, system, dn).Match(
+            overrideValue => Maybe.From(overrideValue),
+            () => system.Row(dn).Map(row => row.Parameters));
 
-    public static PipePlanDEParameters? GetEffective(Database db, int dn)
-    {
-        if (TryReadOverride(db, dn, out PipePlanDEParameters? overrideValue) && overrideValue is not null)
-        {
-            return overrideValue;
-        }
-
-        return PipePlanDEStandardTable.DefaultFor(dn);
-    }
-
-    /// <summary>Persists every (DN, parameters) override in a single transaction.</summary>
-    public static void SetMany(Database db, IReadOnlyCollection<(int Dn, PipePlanDEParameters Parameters)> items)
+    /// <summary>Persists every (DN, parameters) override of one system in a single transaction.</summary>
+    public static void SetMany(Database db, PipePlanDESystem system, IReadOnlyCollection<(int Dn, PipePlanDEParameters Parameters)> items)
     {
         if (items.Count == 0)
         {
@@ -41,7 +35,7 @@ internal static class PipePlanDEParameterStore
         try
         {
             DBDictionary nod = (DBDictionary)tx.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
-            DBDictionary store = GetOrCreateDictionary(nod, tx);
+            DBDictionary store = GetOrCreateDictionary(nod, system.StoreName, tx);
 
             foreach ((int dn, PipePlanDEParameters parameters) in items)
             {
@@ -69,19 +63,19 @@ internal static class PipePlanDEParameterStore
         }
     }
 
-    /// <summary>Removes every override (resetting all DNs to the standard table) in one
-    /// transaction by erasing the whole overrides dictionary.</summary>
-    public static void ResetAll(Database db)
+    /// <summary>Removes every override of one system (resetting its DNs to its defaults) in one
+    /// transaction by erasing that system's overrides dictionary. Other systems keep theirs.</summary>
+    public static void ResetAll(Database db, PipePlanDESystem system)
     {
         using Transaction tx = db.TransactionManager.StartTransaction();
         try
         {
             DBDictionary nod = (DBDictionary)tx.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
-            if (nod.Contains(NodDictionaryName))
+            if (nod.Contains(system.StoreName))
             {
                 nod.UpgradeOpen();
-                DBObject store = tx.GetObject(nod.GetAt(NodDictionaryName), OpenMode.ForWrite);
-                nod.Remove(NodDictionaryName);
+                DBObject store = tx.GetObject(nod.GetAt(system.StoreName), OpenMode.ForWrite);
+                nod.Remove(system.StoreName);
                 store.Erase();
             }
 
@@ -94,12 +88,12 @@ internal static class PipePlanDEParameterStore
         }
     }
 
-    public static IReadOnlyList<PipePlanDEParameterEntry> EnumerateAll(Database db)
+    public static IReadOnlyList<PipePlanDEParameterEntry> EnumerateAll(Database db, PipePlanDESystem system)
     {
-        Dictionary<int, PipePlanDEParameters> overrides = ReadAllOverrides(db);
+        Dictionary<int, PipePlanDEParameters> overrides = ReadAllOverrides(db, system);
         List<PipePlanDEParameterEntry> entries = new();
 
-        foreach (PipePlanDEStandardRow row in PipePlanDEStandardTable.Rows)
+        foreach (PipePlanDEStandardRow row in system.Rows)
         {
             if (overrides.TryGetValue(row.Dn, out PipePlanDEParameters? overrideValue))
             {
@@ -114,32 +108,31 @@ internal static class PipePlanDEParameterStore
         return entries;
     }
 
-    private static bool TryReadOverride(Database db, int dn, out PipePlanDEParameters? parameters)
+    private static Maybe<PipePlanDEParameters> ReadOverride(Database db, PipePlanDESystem system, int dn)
     {
-        parameters = null;
         using Transaction tx = db.TransactionManager.StartTransaction();
         try
         {
             DBDictionary nod = (DBDictionary)tx.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
-            if (!nod.Contains(NodDictionaryName))
+            if (!nod.Contains(system.StoreName))
             {
                 tx.Commit();
-                return false;
+                return Maybe<PipePlanDEParameters>.None;
             }
 
-            DBDictionary store = (DBDictionary)tx.GetObject(nod.GetAt(NodDictionaryName), OpenMode.ForRead);
+            DBDictionary store = (DBDictionary)tx.GetObject(nod.GetAt(system.StoreName), OpenMode.ForRead);
             string key = MakeKey(dn);
             if (!store.Contains(key))
             {
                 tx.Commit();
-                return false;
+                return Maybe<PipePlanDEParameters>.None;
             }
 
             Xrecord record = (Xrecord)tx.GetObject(store.GetAt(key), OpenMode.ForRead);
-            ResultBuffer? buffer = record.Data;
+            Maybe<ResultBuffer> buffer = Maybe.From(record.Data);
             tx.Commit();
 
-            return TryDeserialize(buffer, out parameters);
+            return Deserialize(buffer);
         }
         catch
         {
@@ -148,20 +141,20 @@ internal static class PipePlanDEParameterStore
         }
     }
 
-    private static Dictionary<int, PipePlanDEParameters> ReadAllOverrides(Database db)
+    private static Dictionary<int, PipePlanDEParameters> ReadAllOverrides(Database db, PipePlanDESystem system)
     {
         Dictionary<int, PipePlanDEParameters> result = new();
         using Transaction tx = db.TransactionManager.StartTransaction();
         try
         {
             DBDictionary nod = (DBDictionary)tx.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
-            if (!nod.Contains(NodDictionaryName))
+            if (!nod.Contains(system.StoreName))
             {
                 tx.Commit();
                 return result;
             }
 
-            DBDictionary store = (DBDictionary)tx.GetObject(nod.GetAt(NodDictionaryName), OpenMode.ForRead);
+            DBDictionary store = (DBDictionary)tx.GetObject(nod.GetAt(system.StoreName), OpenMode.ForRead);
             foreach (DBDictionaryEntry entry in store)
             {
                 if (!int.TryParse(entry.Key, out int dn))
@@ -170,10 +163,7 @@ internal static class PipePlanDEParameterStore
                 }
 
                 Xrecord record = (Xrecord)tx.GetObject(entry.Value, OpenMode.ForRead);
-                if (TryDeserialize(record.Data, out PipePlanDEParameters? parameters) && parameters is not null)
-                {
-                    result[dn] = parameters;
-                }
+                Deserialize(Maybe.From(record.Data)).Tap(parameters => result[dn] = parameters);
             }
 
             tx.Commit();
@@ -197,53 +187,26 @@ internal static class PipePlanDEParameterStore
         return new ResultBuffer(values);
     }
 
-    private static bool TryDeserialize(ResultBuffer? buffer, out PipePlanDEParameters? parameters)
+    private static Maybe<PipePlanDEParameters> Deserialize(Maybe<ResultBuffer> buffer) =>
+        buffer
+            .Map(data => data.AsArray())
+            .Where(values => values.Length == PipePlanDEParameters.InputCount
+                && values.All(value => value.Value is double))
+            .Map(values => new PipePlanDEParameters(values.Select(value => (double)value.Value).ToArray()))
+            // Ignore corrupt/invalid overrides so callers fall back to the system's defaults
+            // rather than feeding bad geometry into PDDRAW/PDTRENCH.
+            .Where(candidate => candidate.TryValidate(out _));
+
+    private static DBDictionary GetOrCreateDictionary(DBDictionary nod, string name, Transaction tx)
     {
-        parameters = null;
-        if (buffer is null)
+        if (nod.Contains(name))
         {
-            return false;
-        }
-
-        TypedValue[] values = buffer.AsArray();
-        if (values.Length != PipePlanDEParameters.InputCount)
-        {
-            return false;
-        }
-
-        double[] doubles = new double[PipePlanDEParameters.InputCount];
-        for (int i = 0; i < values.Length; i++)
-        {
-            if (values[i].Value is not double value)
-            {
-                return false;
-            }
-
-            doubles[i] = value;
-        }
-
-        PipePlanDEParameters candidate = new(doubles);
-        // Ignore corrupt/invalid overrides so callers fall back to the standard table
-        // rather than feeding bad geometry into PDDRAW/PDTRENCH.
-        if (!candidate.TryValidate(out _))
-        {
-            return false;
-        }
-
-        parameters = candidate;
-        return true;
-    }
-
-    private static DBDictionary GetOrCreateDictionary(DBDictionary nod, Transaction tx)
-    {
-        if (nod.Contains(NodDictionaryName))
-        {
-            return (DBDictionary)tx.GetObject(nod.GetAt(NodDictionaryName), OpenMode.ForWrite);
+            return (DBDictionary)tx.GetObject(nod.GetAt(name), OpenMode.ForWrite);
         }
 
         nod.UpgradeOpen();
         DBDictionary store = new();
-        nod.SetAt(NodDictionaryName, store);
+        nod.SetAt(name, store);
         tx.AddNewlyCreatedDBObject(store, add: true);
         return store;
     }
