@@ -2681,8 +2681,6 @@ namespace IntersectUtilities
             Database dB = database ?? docCol.MdiActiveDocument.Database;
             Editor ed = docCol.MdiActiveDocument.Editor;
 
-            Dictionary<Alignment, Polyline> alPlDict = new();
-
             using (Transaction tx = dB.TransactionManager.StartTransaction())
             {
                 #region Open fremtidig db
@@ -2692,9 +2690,6 @@ namespace IntersectUtilities
 
                 // open the xref database
                 using Database fremDb = dm.Fremtid();
-                using Transaction fremTx = fremDb.TransactionManager.StartTransaction();
-                HashSet<Curve> allCurves = fremDb.GetFjvPipes(fremTx).Cast<Curve>().ToHashSet();
-                HashSet<BlockReference> allBrs = fremDb.HashSetOfType<BlockReference>(fremTx);
                 #endregion
 
                 #region Read CSV
@@ -2710,12 +2705,13 @@ namespace IntersectUtilities
 
                 
 
-                try
+                using (Transaction fremTx = fremDb.TransactionManager.StartTransaction())
                 {
                     #region Common variables
+                    HashSet<Curve> allCurves = fremDb.GetFjvPipes(fremTx).Cast<Curve>().ToHashSet();
+                    HashSet<BlockReference> allBrs = fremDb.HashSetOfType<BlockReference>(fremTx);
                     BlockTable bt = tx.GetObject(dB.BlockTableId, OpenMode.ForRead) as BlockTable;
                     HashSet<Alignment> als = dB.HashSetOfType<Alignment>(tx);
-                    alPlDict = als.ToDictionary(x => x, y => y.GetPolyline().Go<Polyline>(tx));
                     #endregion
 
                     #region Initialize PS for source object reference
@@ -2790,8 +2786,6 @@ namespace IntersectUtilities
                     foreach (Alignment al in als.OrderBy(x => x.Name))
                     {
                         prdDbg($"\nProcessing: {al.Name}...");
-
-                        //Polyline alPline = al.GetPolyline().Go<Polyline>(tx);
 
                         #region If exist get surface profile and profile view
                         ObjectIdCollection profileIds = al.GetProfileIds();
@@ -2886,9 +2880,6 @@ namespace IntersectUtilities
                         prdDbg(sizeArray.ToString());
                         #endregion
 
-                        var pipeArcPairs = FindHorizontalPipeArcPairs(al, alPlDict[al], curves, pvs.Count);
-                        var buerorPairs = BuerorDetailingPairs.Read(al, brs, fremTx, pvs.Count);
-
                         #region Explode midt profile for later sampling
                         DBObjectCollection objs = new DBObjectCollection();
                         //First explode
@@ -2960,6 +2951,11 @@ namespace IntersectUtilities
                         }
 
                         #endregion
+
+                        Oid alignmentPolylineId = al.GetPolyline();
+                        var alignmentPolyline = (Polyline)tx.GetObject(alignmentPolylineId, OpenMode.ForRead);
+                        var pipeArcPairs = FindHorizontalPipeArcPairs(al, alignmentPolyline, curves, pvs.Count);
+                        var buerorPairs = BuerorDetailingPairs.Read(al, brs, fremTx, pvs.Count);
 
                         foreach (ProfileView pv in pvs)
                         {
@@ -3149,11 +3145,7 @@ namespace IntersectUtilities
                                 if (br.RealName() == "BUEROR1" || br.RealName() == "BUEROR2")
                                     continue;
 
-                                Polyline pl = al.GetPolyline().Go<Polyline>(tx);
-                                //Point3d tpt = al.GetClosestPointTo(br.Position, false);
-                                Point3d tpt = pl.GetClosestPointTo(br.Position, false);
-                                pl.CheckOrOpenForWrite();
-                                pl.Erase();
+                                Point3d tpt = alignmentPolyline.GetClosestPointTo(br.Position, false);
 
                                 double station = 0;
                                 double offset = 0;
@@ -3247,33 +3239,15 @@ namespace IntersectUtilities
                                     continue;
                                 var sharedLabel = buerorPairs.GetSharedLabel(br.ObjectId);
 
-                                //The idea is to get the muffer at ends
-                                //Get the station at both muffe intern
-                                //And then use the station values to calculate position and length
-                                List<Point3d> locs = ComponentPorts.Read(br, fremTx)
-                                    .Select(p => p.Position)
-                                    .ToList();
+                                var ports = ComponentPorts.Read(br, fremTx);
 
-                                if (locs.Count > 2)
+                                if (ports.Count > 2)
                                     prdDbg($"Block: {br.Handle} have more than two locations!");
 
-                                double firstStation = 0;
-                                double secondStation = 0;
-                                double offset = 0;
-                                Point3d pos = default;
-                                try
-                                {
-                                    pos = locs.First();
-                                    al.StationOffset(pos.X, pos.Y, ref firstStation, ref offset);
-                                    pos = locs.Last();
-                                    al.StationOffset(pos.X, pos.Y, ref secondStation, ref offset);
-                                }
-                                catch (System.Exception)
-                                {
-                                    prdDbg(pos);
-                                    prdDbg(br.Position.ToString());
-                                    throw;
-                                }
+                                Point3d firstPoint = alignmentPolyline.GetClosestPointTo(ports.First().Position, false);
+                                Point3d secondPoint = alignmentPolyline.GetClosestPointTo(ports.Last().Position, false);
+                                double firstStation = al.GetStationOffset(firstPoint).Station;
+                                double secondStation = al.GetStationOffset(secondPoint).Station;
 
                                 var span = sharedLabel.Match(label => label.Span,
                                     () => BendAnnotationSpan.FromEndpoints(firstStation, secondStation, (firstStation + secondStation) / 2));
@@ -3364,11 +3338,7 @@ namespace IntersectUtilities
                                 if (type != "Svejsning")
                                     continue;
 
-                                Polyline pl = al.GetPolyline().Go<Polyline>(tx);
-                                //Point3d brLocation = al.GetClosestPointTo(br.Position, false);
-                                Point3d brLocation = pl.GetClosestPointTo(br.Position, false);
-                                pl.CheckOrOpenForWrite();
-                                pl.Erase(true);
+                                Point3d brLocation = alignmentPolyline.GetClosestPointTo(br.Position, false);
 
                                 double station = 0;
                                 double offset = 0;
@@ -3574,7 +3544,7 @@ namespace IntersectUtilities
                                             // Project the arc midpoint and endpoints to alignment stations.
                                             using var arcSegment2dAt = pline.GetArcSegment2dAt(i);
                                             Point2d samplePoint = ((Curve2d)arcSegment2dAt).GetSamplePoints(11)[5];
-                                            Point3d location = alPlDict[al].GetClosestPointTo(
+                                            Point3d location = alignmentPolyline.GetClosestPointTo(
                                                 new Point3d(samplePoint.X, samplePoint.Y, 0),
                                                 false);
                                             double centreStation = 0;
@@ -3609,7 +3579,7 @@ namespace IntersectUtilities
                                             //    false
                                             //);
 
-                                            location = alPlDict[al].GetClosestPointTo(
+                                            location = alignmentPolyline.GetClosestPointTo(
                                                 pline.GetPoint3dAt(i),
                                                 false
                                             );
@@ -3623,7 +3593,7 @@ namespace IntersectUtilities
                                                 ref offset
                                             );
 
-                                            location = alPlDict[al].GetClosestPointTo(
+                                            location = alignmentPolyline.GetClosestPointTo(
                                                 pline.GetPoint3dAt(i + 1),
                                                 false
                                             );
@@ -3724,29 +3694,9 @@ namespace IntersectUtilities
                             }
                             #endregion
                         }
+                        tx.GetObject(alignmentPolylineId, OpenMode.ForWrite).Erase();
                     }
                 }
-                catch (System.Exception ex)
-                {
-                    fremTx.Abort();
-                    fremTx.Dispose();
-                    fremDb.Dispose();
-                    tx.Abort();
-                    prdDbg(ex.ExceptionInfo());
-                    prdDbg(ex);
-                    return;
-                }
-                finally
-                {
-                    foreach (var kvp in alPlDict)
-                    {
-                        kvp.Value.CheckOrOpenForWrite();
-                        kvp.Value.Erase(true);
-                    }
-                }
-                fremTx.Abort();
-                fremTx.Dispose();
-                fremDb.Dispose();
                 tx.Commit();
             }
         }

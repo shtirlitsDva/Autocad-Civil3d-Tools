@@ -1,4 +1,4 @@
-version=1
+version=2.3
 
 # This file caches language service data to improve the performance of C# Dev Kit.
 # It is not intended for manual editing. It can safely be deleted and will be
@@ -8,23 +8,29 @@ version=1
 #   "dotnet.projectsystem.cacheInProjectFolder": true
 
 [project]
+project=IntersectUtilities.csproj
 language=C#
 primary
 lastDtbSucceeded
 
 [properties]
 AssemblyName=IntersectUtilities
-CommandLineArgsForDesignTimeEvaluation=-langversion:12.0 -define:TRACE -doc:"obj\x64\Debug\IntersectUtilities.xml"
-CompilerGeneratedFilesOutputPath=
+BaseIntermediateOutputPath=obj/
+BaseOutputPath=bin/
+DebugSymbols=true
+EnableHotReloadInRuntimeConfigDevFile=true
+HotReloadBrowserToolsEnabled=false
+IntermediateOutputPath=obj/Debug/
 MaxSupportedLangVersion=12.0
+Optimize=false
+OutputType=Library
 ProjectAssetsFile=<PATH>obj/project.assets.json
 RootNamespace=IntersectUtilities
-RunAnalyzers=
-RunAnalyzersDuringLiveAnalysis=
-SolutionPath=<PATH>IntersectUtilities.sln
+TargetFramework=net8.0-windows10.0.26100.0
 TargetFrameworkIdentifier=.NETCoreApp
+TargetFrameworkVersion=v8.0
 TargetPath=<PATH>bin/Debug/IntersectUtilities.dll
-TargetRefPath=<PATH>obj/x64/Debug/ref/IntersectUtilities.dll
+TargetRefPath=<PATH>obj/Debug/ref/IntersectUtilities.dll
 TemporaryDependencyNodeTargetIdentifier=net8.0-windows10.0.26100.0
 
 [commandLineArguments]
@@ -34,19 +40,21 @@ TemporaryDependencyNodeTargetIdentifier=net8.0-windows10.0.26100.0
 /nowarn:1701,1702,1701,1702,8002
 /fullpaths
 /nostdlib+
-/platform:x64
 /errorreport:prompt
 /warn:8
-/doc:obj\x64\Debug\IntersectUtilities.xml
-/define:TRACE;DEBUG;NET;NET8_0;NETCOREAPP;WINDOWS;WINDOWS10_0_26100_0;NET5_0_OR_GREATER;NET6_0_OR_GREATER;NET7_0_OR_GREATER;NET8_0_OR_GREATER;NETCOREAPP3_0_OR_GREATER;NETCOREAPP3_1_OR_GREATER;WINDOWS10_0_26100_0_OR_GREATER;WINDOWS10_0_22621_0_OR_GREATER;WINDOWS10_0_22000_0_OR_GREATER;WINDOWS10_0_20348_0_OR_GREATER;WINDOWS10_0_19041_0_OR_GREATER;WINDOWS10_0_18362_0_OR_GREATER;WINDOWS10_0_17763_0_OR_GREATER;WINDOWS8_0_OR_GREATER;WINDOWS7_0_OR_GREATER
+/doc:obj/Debug/IntersectUtilities.xml
+/define:TRACE;DEBUG;NET;NET8_0;NETCOREAPP;WINDOWS;WINDOWS10_0_26100_0;NET5_0_OR_GREATER;NET6_0_OR_GREATER;NET7_0_OR_GREATER;NET8_0_OR_GREATER;NETCOREAPP1_0_OR_GREATER;NETCOREAPP1_1_OR_GREATER;NETCOREAPP2_0_OR_GREATER;NETCOREAPP2_1_OR_GREATER;NETCOREAPP2_2_OR_GREATER;NETCOREAPP3_0_OR_GREATER;NETCOREAPP3_1_OR_GREATER;WINDOWS10_0_26100_0_OR_GREATER;WINDOWS10_0_22621_0_OR_GREATER;WINDOWS10_0_22000_0_OR_GREATER;WINDOWS10_0_20348_0_OR_GREATER;WINDOWS10_0_19041_0_OR_GREATER;WINDOWS10_0_18362_0_OR_GREATER;WINDOWS10_0_17763_0_OR_GREATER;WINDOWS8_0_OR_GREATER;WINDOWS7_0_OR_GREATER
 /highentropyva+
 /nullable:enable
+/link:"<PATH>../../../../../../../Program Files/Autodesk/AutoCAD 2025/ACA/Autodesk.AEC.Interop.Base.dll"
+/link:"<PATH>../../../../../../../Program Files/Autodesk/AutoCAD 2025/C3D/Autodesk.AECC.Interop.Land.dll"
+/link:"<PATH>../../../../../../../Program Files/Autodesk/AutoCAD 2025/Autodesk.AutoCAD.Interop.Common.dll"
 /debug+
-/debug:full
+/debug:portable
 /filealign:512
 /optimize-
-/out:obj\x64\Debug\IntersectUtilities.dll
-/refout:obj\x64\Debug\refint\IntersectUtilities.dll
+/out:obj/Debug/IntersectUtilities.dll
+/refout:obj/Debug/refint/IntersectUtilities.dll
 /target:library
 /warnaserror-
 /utf8output
@@ -56,25 +64,96 @@ TemporaryDependencyNodeTargetIdentifier=net8.0-windows10.0.26100.0
 
 [sourceFiles]
 ../
- ../../../DamgaardRI/DimensioneringV2/src/DimensioneringV2.UI/UI/DarkTitleBarHelper.cs
-  @folderNames=CmdUI,UI
+ ../../../../../../../X:/GitHub/DamgaardRI/NorsynDrawingTools/managed/
+  NorsynApplicationsSHARED/
+   Ler/Manholes/
+    IManholeDrawing.cs
+     @link=Ler/Manholes/IManholeDrawing.cs
+    ManholeAnalysis.cs
+     @link=Ler/Manholes/ManholeAnalysis.cs
+    ManholeCheckViewModel.cs
+     @link=Ler/Manholes/ManholeCheckViewModel.cs
+    ManholeCheckWindow.xaml.cs
+     @link=Ler/Manholes/ManholeCheckWindow.xaml.cs
+    ManholeCheckWindowHost.cs
+     @link=Ler/Manholes/ManholeCheckWindowHost.cs
+    ManholeDrawing.cs
+     @link=Ler/Manholes/ManholeDrawing.cs
+   Linetypes/
+    Editor/
+     ElementRow.cs
+      @link=Linetypes/Editor/ElementRow.cs
+     ILinetypeDrawing.cs
+      @link=Linetypes/Editor/ILinetypeDrawing.cs
+     LinetypeDrawing.cs
+      @link=Linetypes/Editor/LinetypeDrawing.cs
+     LinetypeEditorViewModel.cs
+      @link=Linetypes/Editor/LinetypeEditorViewModel.cs
+     LinetypeEditorWindow.xaml.cs
+      @link=Linetypes/Editor/LinetypeEditorWindow.xaml.cs
+     LinetypeEditorWindowHost.cs
+      @link=Linetypes/Editor/LinetypeEditorWindowHost.cs
+     LinetypePreview.cs
+      @link=Linetypes/Editor/LinetypePreview.cs
+     LinetypePreviewLayout.cs
+      @link=Linetypes/Editor/LinetypePreviewLayout.cs
+    Host/Acad/HostLinetypeFlags.cs
+     @link=Linetypes/Host/Acad/HostLinetypeFlags.cs
+   PropertySets/
+    PropertySetTree/
+     PropertySetTreeView.xaml.cs
+      @link=PropertySets/PropertySetTree/PropertySetTreeView.xaml.cs
+     TreeNodeViewModel.cs
+      @link=PropertySets/PropertySetTree/TreeNodeViewModel.cs
+    IPropertySetScanner.cs
+     @link=PropertySets/IPropertySetScanner.cs
+    PropertySetData.cs
+     @link=PropertySets/PropertySetData.cs
+   DrawingToolsError.cs
+    @link=DrawingToolsError.cs
+  NorsynDrawingToolsManaged/
+   Host/Acad/
+    HostLibraries.cs
+     @link=Progress/Host/HostLibraries.cs
+    StatusBarRepaint.cs
+     @link=Progress/Host/StatusBarRepaint.cs
+   Progress/
+    HostIdle.cs
+     @link=Progress/HostIdle.cs
+    MeterHold.cs
+     @link=Progress/MeterHold.cs
+    MeterTrace.cs
+     @link=Progress/MeterTrace.cs
+    PhaseTimes.cs
+     @link=Progress/PhaseTimes.cs
+    ProgressSink.cs
+     @link=Progress/ProgressSink.cs
+    StatusBarProgress.cs
+     @link=Progress/StatusBarProgress.cs
+  NorsynOnDemandLoadingSHARED/NorsynProjectionProfileLabelLoader.cs
+  NorsynUserInterfaceTheme/WindowChrome/DarkTitleBar.cs
+   @link=WindowChrome/DarkTitleBar.cs
+ AecPropertySetsSHARED/
+  AecError.cs
+  AecStream.cs
+  AecValues.cs
  AutoCADCommandsSHARED/
-  Algorithms.cs
-  App.cs
-  Commands.cs
-  DbHelper.cs
-  FlexDataStore.cs
-  Gui.cs
   GUIs/
    DictionaryViewer.xaml.cs
    InputBox.xaml.cs
    MultiInputs.xaml.cs
    TaskProgressWindow.xaml.cs
    TextReport.xaml.cs
-  Interaction.cs
   Internal/
    CustomDictionary.cs
    JigDrag.cs
+  Algorithms.cs
+  App.cs
+  Commands.cs
+  DbHelper.cs
+  FlexDataStore.cs
+  Gui.cs
+  Interaction.cs
   Layouts.cs
   QuickSelection.cs
   SymbolPack.cs
@@ -86,36 +165,8 @@ TemporaryDependencyNodeTargetIdentifier=net8.0-windows10.0.26100.0
   TGridForm.cs
   TGridForm.Designer.cs
   TGridFormCaller.cs
- PipelineSHARED/
-  PipelineNetwork.cs
-  PipelineSegment.cs
-  PipelineSegmentV2/
-   IPipelineSegmentV2.cs
-   PipelineSegmentBaseV2.cs
-   PipelineSegmentV2.cs
-   PipelineTransitionV2.cs
-  PipelineSizeArray/PipelineSizeArrayV2.cs
-  PipelineV2.cs
-  PipeSettings.cs
-  PipeSettingsForm.cs
-  PipeSettingsForm.Designer.cs
-  PipeSettingsWpf/ViewModels/
-   OptionItemViewModel.cs
-   PipeSettingSizeViewModel.cs
-   PipeSettingsViewModel.cs
-   PipeSettingSystemViewModel.cs
-   PipeSettingTypeViewModel.cs
-  PipeSettingsWpf/Views/PipeSettingsWindow.xaml.cs
-  PipesLengthCorrectionHandler.cs
-  QuikGraphClasses/
-   EdgeBase.cs
-   GraphBuilder.cs
-   NodeBase.cs
- UtilitiesCommonSHARED/Collections/
-  DatabaseList.cs
-  EntityCollection.cs
- UtilitiesCommonSHARED/
-  ComponentSchedule.cs
+ IntersectUtilitiesCOMMON/
+  Collections/EntityCollection.cs
   DataManager/CsvData/
    AnvKoder.cs
    ConfigurationManager.cs
@@ -133,30 +184,92 @@ TemporaryDependencyNodeTargetIdentifier=net8.0-windows10.0.26100.0
    PipeRadiusCsv.cs
    PipeScheduleCsv.cs
    Stier.cs
+  Dimensioning/PipeLayerColours.cs
+  Graphs/
+   Styling/IDotStyler.cs
+   ConClass.cs
+   Graph.cs
+   GraphCollection.cs
+   Node.cs
+   POI.cs
+  GraphWrite/
+   GraphPopulation.cs
+   MyGraph.cs
+  LER/LerLayers.cs
+  LER2/
+   Ler2Elevations.cs
+   Ler2Join.cs
+   Ler2Sort.cs
+   Ler2Split.cs
+  LineTypes/
+   LinetypeCommands.cs
+   LinetypeDefinition.cs
+   LinetypePresets.cs
+   LinetypeRecords.cs
+   LinFormat.cs
+   ShxShapes.cs
+  MoreLinq/MoreLinq.cs
+  PipelineNetwork/
+   PipelineSizeArray/PipelineSizeArrayV2.cs
+   PipelineGraphBuilder.cs
+   PipelineV2.cs
+  PipeScheduleV2/PipeScheduleV2.cs
+  PlanDetailing/FjvCentreline.cs
+  PropertySets/
+   IPropertySetCopier.cs
+   PropertySetAccess.cs
+   PSetDefs.cs
+  Tbl/TblBelægninger.cs
+  BlockInserter.cs
+  ComponentPorts.cs
+  ComponentSchedule.cs
+  DynamicBlockPropertyReader.cs
+  Enums.cs
+  GroupByCluster.cs
+  UtilsCommon.cs
+ PipelineSHARED/
+  PipelineSegmentV2/
+   IPipelineSegmentV2.cs
+   PipelineSegmentBaseV2.cs
+   PipelineSegmentV2.cs
+   PipelineTransitionV2.cs
+  PipelineSizeArray/PipelineSizeArrayV2.ProfileView.cs
+  PipeSettingsWpf/
+   ViewModels/
+    OptionItemViewModel.cs
+    PipeSettingSizeViewModel.cs
+    PipeSettingsViewModel.cs
+    PipeSettingSystemViewModel.cs
+    PipeSettingTypeViewModel.cs
+   Views/PipeSettingsWindow.xaml.cs
+  QuikGraphClasses/
+   EdgeBase.cs
+   GraphBuilder.cs
+   NodeBase.cs
+  PipelineNetwork.cs
+  PipelineSegment.cs
+  PipelineV2Alignment.cs
+  PipeSettings.cs
+  PipeSettingsForm.cs
+  PipeSettingsForm.Designer.cs
+  PipesLengthCorrectionHandler.cs
+ UtilitiesCommonSHARED/
+  Collections/DatabaseList.cs
   DataManager/
-   DataManager.cs
-   DataReferenceOptions.cs
+   ConfigurationSelection/ConfigurationViewModel.cs
+    @link=CmdUI/UI/ConfigurationViewModel.cs
    FileResolvers/
     FileResolverLer.cs
     FileResolverLængdeprofiler.cs
     FileResolverSingle.cs
     IFileResolver.cs
     MultipleFileResolverBase.cs
+   DataManager.cs
+   DataReferenceOptions.cs
    StierDataType.cs
    StierManager.cs
    StierRecord.cs
-  DouglasPeuckerReduction.cs
-  DynamicBlockPropertyReader.cs
-  Enums.cs
-  Graphs/
-   ConClass.cs
-   Graph.cs
-   GraphCollection.cs
-   GraphEntity.cs
-   Node.cs
-   POI.cs
-   Styling/IDotStyler.cs
-  Infrastructure.cs
+  Graphs/GraphEntity.cs
   LineTypes/LineTypes.cs
   PropertySets/
    GenericPropertySetImporter.cs
@@ -167,87 +280,91 @@ TemporaryDependencyNodeTargetIdentifier=net8.0-windows10.0.26100.0
    DF DAR Adresse Class.cs
    DF DAR Husnummer Class.cs
    FeatureCollection.cs
+  ComponentSchedule.DataTables.cs
+  DouglasPeuckerReduction.cs
+  DynamicBlockPropertyReader.cs
+  Infrastructure.cs
   Serialization.cs
   UtilsCommon.cs
   Win32Cursor.cs
 BatchProcessing/
- 01 BatchProcessing.cs
- BPUIv2/Core/FilterGroup/
-  EntityFilter.cs
-  EntityFilterGroup.cs
-  EntityFilterSet.cs
-  FilterOperator.cs
-  FilterProperty.cs
- BPUIv2/Core/
-  IOperation.cs
-  OperationBase.cs
-  OperationCategoryAttribute.cs
-  OperationContext.cs
-  OutputBinding.cs
-  OutputDescriptor.cs
-  ParameterDescriptor.cs
-  ParameterType.cs
-  ParameterValue.cs
- BPUIv2/DrawingList/
-  DrawingListItem.cs
-  DrawingListService.cs
-  DrawingListSource.cs
- BPUIv2/Execution/
-  BatchRunner.cs
-  BatchRunOptions.cs
-  BatchRunProgress.cs
- BPUIv2/Operations/Alignment/
-  CenterViewFrameLabelsOp.cs
-  ImportAlignmentLabelSetOp.cs
-  SetAlignmentStyleOp.cs
- BPUIv2/Operations/Block/
-  CorrectBlockFieldOp.cs
-  EraseBlockRefsAtProfileViewsOp.cs
-  PlaceBlockOnPaperspaceOp.cs
-  ReplaceBlockOnPaperspaceOp.cs
- BPUIv2/Operations/DataShortcut/
-  CreatePipeProfileReferencesOp.cs
-  CreateSurfaceProfileReferenceOp.cs
- BPUIv2/Operations/Detailing/
-  CreateDetailingOp.cs
-  CreatePreliminaryDetailingOp.cs
-  DeleteCogoPointsOp.cs
-  DeleteDetailingOp.cs
- BPUIv2/Operations/Layer/
-  CreateOrCheckLayerOp.cs
-  SetLayerLinetypeOp.cs
-  SetLayerPlotStyleOp.cs
-  SetLayerVisibilityOp.cs
- BPUIv2/Operations/Profile/
-  CreateProfileCurveLabelsOp.cs
-  EraseAlignmentsByPatternOp.cs
-  EraseAllProfilesOp.cs
-  SetProfileStyleOp.cs
-  SetProfileStylePropertiesOp.cs
-  SetProfileViewBandItemsOp.cs
-  SetProfileViewElevationRangeOp.cs
-  SetProfileViewStyleOp.cs
-  SetSurfaceProfileStyleOp.cs
- BPUIv2/Operations/Style/
-  ImportCivilStylesOp.cs
-  StaggerLabelsOp.cs
- BPUIv2/Operations/ViewFrame/
-  ListViewFrameNumbersOp.cs
-  RenumberViewFramesOp.cs
- BPUIv2/Operations/Viewport/
-  FreezeLERPointLayersOp.cs
-  FreezeMatchLineInViewportOp.cs
-  FreezeXrefLayersInViewportOp.cs
-  SetLayerColorInViewportOp.cs
- BPUIv2/Operations/Xref/
-  AttachXrefOp.cs
-  ChangeXrefLayerOp.cs
-  DetachXrefOp.cs
-  SetDrawOrderOp.cs
- BPUIv2/Registry/
-  OperationCatalogEntry.cs
-  OperationRegistry.cs
  BPUIv2/
+  Core/
+   FilterGroup/
+    EntityFilter.cs
+    EntityFilterGroup.cs
+    EntityFilterSet.cs
+    FilterOperator.cs
+    FilterProperty.cs
+   IOperation.cs
+   OperationBase.cs
+   OperationCategoryAttribute.cs
+   OperationContext.cs
+   OutputBinding.cs
+   OutputDescriptor.cs
+   ParameterDescriptor.cs
+   ParameterType.cs
+   ParameterValue.cs
+  DrawingList/
+   DrawingListItem.cs
+   DrawingListService.cs
+   DrawingListSource.cs
+  Execution/
+   BatchRunner.cs
+   BatchRunOptions.cs
+   BatchRunProgress.cs
+  Operations/
+   Alignment/
+    CenterViewFrameLabelsOp.cs
+    ImportAlignmentLabelSetOp.cs
+    SetAlignmentStyleOp.cs
+   Block/
+    CorrectBlockFieldOp.cs
+    EraseBlockRefsAtProfileViewsOp.cs
+    PlaceBlockOnPaperspaceOp.cs
+    ReplaceBlockOnPaperspaceOp.cs
+   DataShortcut/
+    CreatePipeProfileReferencesOp.cs
+    CreateSurfaceProfileReferenceOp.cs
+   Detailing/
+    CreateDetailingOp.cs
+    CreatePreliminaryDetailingOp.cs
+    DeleteCogoPointsOp.cs
+    DeleteDetailingOp.cs
+   Layer/
+    CreateOrCheckLayerOp.cs
+    SetLayerLinetypeOp.cs
+    SetLayerPlotStyleOp.cs
+    SetLayerVisibilityOp.cs
+   Profile/
+    CreateProfileCurveLabelsOp.cs
+    EraseAlignmentsByPatternOp.cs
+    EraseAllProfilesOp.cs
+    SetProfileStyleOp.cs
+    SetProfileStylePropertiesOp.cs
+    SetProfileViewBandItemsOp.cs
+    SetProfileViewElevationRangeOp.cs
+    SetProfileViewStyleOp.cs
+    SetSurfaceProfileStyleOp.cs
+   Style/
+    ImportCivilStylesOp.cs
+    StaggerLabelsOp.cs
+   ViewFrame/
+    ListViewFrameNumbersOp.cs
+    RenumberViewFramesOp.cs
+   Viewport/
+    FreezeLERPointLayersOp.cs
+    FreezeMatchLineInViewportOp.cs
+    FreezeXrefLayersInViewportOp.cs
+    SetLayerColorInViewportOp.cs
+   Xref/
+    AttachXrefOp.cs
+    ChangeXrefLayerOp.cs
+    DetachXrefOp.cs
+    SetDrawOrderOp.cs
+  Registry/
+   OperationCatalogEntry.cs
+   OperationRegistry.cs
   Sampling/DrawingSampler.cs
   Sequences/
    OperationStep.cs
@@ -257,8 +374,6 @@ BatchProcessing/
    SequenceStorageService.cs
    SharedSequenceFileManager.cs
   UI/
-   BatchProcessingControl.xaml.cs
-   BatchProcessingViewModel.cs
    Converters/
     InverseBoolConverter.cs
     NullToVisibilityConverter.cs
@@ -281,639 +396,612 @@ BatchProcessing/
     ParameterInputViewModel.cs
     SequenceComposerViewModel.cs
     SequenceComposerWindow.xaml.cs
+   BatchProcessingControl.xaml.cs
+   BatchProcessingViewModel.cs
+ 01 BatchProcessing.cs
  Form1.cs
  Form1.Designer.cs
 CmdUI/
- CmdUi.cs
  UI/
   ConfigPaletteSet.cs
   ConfigurationControl.xaml.cs
-  ConfigurationViewModel.cs
-ColorUtils.cs
-ConvexHull.cs
+ CmdUi.cs
 DataScience/
- DataScience.cs
- EnergyReportTemplate.cs
- MergeReportModel.cs
- MergeReportTemplate.cs
  PropertySetBrowser/
   PropertySetBrowserViewModel.cs
   PropertySetBrowserWindow.xaml.cs
   PropertySetEntityRow.cs
+ DataScience.cs
+ EnergyReportTemplate.cs
+ MergeReportModel.cs
+ MergeReportTemplate.cs
 FjernvarmeFremtidig/
+ VejkantOffset/
+  App/
+   Contracts/
+    IOffsetAnalyzer.cs
+    ITransientRenderer.cs
+    IWpfVisualizer.cs
+   AnalyzerAdapter.cs
+   JigCallbacksAdapter.cs
+   JigController.cs
+  Core/
+   Analysis/
+    Spatial/
+     Geometry2D.cs
+     Line2d.cs
+     OrientedRect.cs
+     Segment2d.cs
+     SpatialGridCache.cs
+    VejKantAnalyzer.cs
+   CoordinateTransformation/
+    DisplayCoordinateSystem.cs
+    DisplayCoordinateSystemTests.cs
+   Models/
+    SegmentHit.cs
+    VejkantAnalysis.cs
+   Settings/VejkantOffsetSettings.cs
+  Rendering/
+   Scene.cs
+   TransientPreviewRenderer.cs
+   VejkantSceneComposer.cs
+  UI/
+   Models/IntersectionVisualizationModel.cs
+   ViewModels/IntersectionVisualizationViewModel.cs
+   Views/
+    OffsetPaletteView.xaml.cs
+    OffsetPaletteViewModelVisualizer.cs
+   VejkantInspectorMapper.cs
+ CombineRadiusDimensionPairs.cs
  FjernvarmeFremtidig.cs
- VejkantOffset/App/
-  AnalyzerAdapter.cs
-  Contracts/
-   IOffsetAnalyzer.cs
-   ITransientRenderer.cs
-   IWpfVisualizer.cs
-  JigCallbacksAdapter.cs
-  JigController.cs
- VejkantOffset/Core/Analysis/Spatial/
-  Geometry2D.cs
-  Line2d.cs
-  OrientedRect.cs
-  Segment2d.cs
-  SpatialGridCache.cs
- VejkantOffset/Core/
-  Analysis/VejKantAnalyzer.cs
-  CoordinateTransformation/
-   DisplayCoordinateSystem.cs
-   DisplayCoordinateSystemTests.cs
-  Models/
-   SegmentHit.cs
-   VejkantAnalysis.cs
-  Settings/VejkantOffsetSettings.cs
- VejkantOffset/Rendering/
-  Scene.cs
-  TransientPreviewRenderer.cs
-  VejkantSceneComposer.cs
- VejkantOffset/UI/
-  Models/IntersectionVisualizationModel.cs
-  VejkantInspectorMapper.cs
-  ViewModels/IntersectionVisualizationViewModel.cs
-  Views/
-   OffsetPaletteView.xaml.cs
-   OffsetPaletteViewModelVisualizer.cs
-Forms/PipeSettingsForm/
- PipeSettingsForm.cs
- PipeSettingsForm.Designer.cs
 Forms/
+ PipeSettingsForm/
+  PipeSettingsForm.cs
+  PipeSettingsForm.Designer.cs
  TestSuiteForm.cs
  TestSuiteForm.Designer.cs
 GeoJsonConverters/
  AutoCadFjvToGeoJsonConverter.cs
  AutoCadVFToGeoJsonConverter.cs
-GeoJsonFeatureCollection.cs
+Geometry/
+ PolylineClosestPoints.cs
+ TangentArcGeometry.cs
 GraphClasses/
  EdgeTyped.cs
  POI2.cs
 GraphWrite/
  Edge.cs
+ GraphPopulation.cs
  GraphWriteCommands.cs
  MyGraph.cs
  MyGraphQA.cs
  SubGraph.cs
-GraphWriteV2/DotStyling/
- RecordStyler.cs
- UniformWidthHtmlStyler.cs
 GraphWriteV2/
+ DotStyling/
+  RecordStyler.cs
+  ThemedHtmlStyler.cs
+  UniformWidthHtmlStyler.cs
+ Theming/
+  UI/
+   EnumBooleanConverter.cs
+   GraphvizPreviewRenderer.cs
+   HexToBrushConverter.cs
+   LabelThemeDesignerViewModel.cs
+   LabelThemeDesignerWindow.xaml.cs
+  LabelMarkupBuilder.cs
+  LabelTheme.cs
+  LabelThemePresets.cs
+  LabelThemeStore.cs
+  ViewerColorInvert.cs
  EdgeQaAttributeProvider.cs
  GraphBuilderV2.cs
+ GraphErrorInspector.cs
  GraphWriteV2Command.cs
-GroupByCluster.cs
-Intersect.cs
+ GraphWriteV2ThemeCommand.cs
 Jigs/
  ExampleJigs.cs
  FjvJig.cs
  ILineJigCallbacks.cs
+ LabelJig.cs
  LineJigKeyword.cs
  LineJigWithKeywords.cs
  ProfileJig.cs
 LER2.0/
+ AttachStik/
+  Ler2AttachStikCommand.cs
+  StikAttachmentGeometry.cs
+ CivilPropertySetCopier.cs
+ CivilPropertySetScanner.cs
  HtmlGenerator.cs
  LER2.0.cs
  LER2.0_Extensions.cs
  Ler2MergeValidator.cs
  MyPl3d.cs
  SerializablePolyline3d.cs
-LongitudinalProfiles/Alignments/
- Commands.cs
- Wrappers/
-  IWrapper.cs
-  Wrapper.cs
-LongitudinalProfiles/AutoProfile/
- Auto Profile.cs
- AutoProfileClasses/
-  AutoProfileFilleter.cs
-  ExecutionControl/
-   FilletFailureReason.cs
-   FilletResultBase.cs
-   FilletResultThreePart.cs
-   FilletValidation.cs
-   VertexKey.cs
-  Extensions/
-   LinkedListExtensions.cs
-   PolylineSegmentExtensions.cs
-   Vector2dExtensions.cs
-  FilletStrategies/
-   FilletMath.cs
-   FilletStrategyArcToArc.cs
-   FilletStrategyArcToLine.cs
-   FilletStrategyLineToArc.cs
-   FilletStrategyLineToLine.cs
-   FilletStrategyManager.cs
-  Interfaces/
-   IFilletRadiusProvider.cs
-   IFilletResult.cs
-   IFilletStrategy.cs
-   IPolylineBuilder.cs
-   IPolylineSegment.cs
-   ISegmentExtractor.cs
-   ITriageStrategy.cs
-  SegmentImplementations/
-   PolylineArcSegment.cs
-   PolylineLineSegment.cs
-  Services/
-   PolylineBuilder.cs
-   PolylineSanitizer.cs
-   RadiusProvider.cs
-   SegmentExtractor.cs
-  TriageStrategies/
-   TriageStrategyArcLineS2Short.cs
-   TriageStrategyLineArcS1Short.cs
-   TriageStrategyManager.cs
- PipelineDataClasses/
-  AP_HorizontalArc.cs
-  AP_PipelineData.cs
-  AP_ProfileViewData.cs
-  AP_SurfaceProfileData.cs
-  AP_Utility.cs
-  Enums/
-   AP_Relation.cs
-   AP_Status.cs
-  PipelineDataBase.cs
- PolylineExportSegment.cs
-LongitudinalProfiles/AutoProfileV2/
- AutoProfileV2.cs
- AutoProfileV2PipelineCollector.cs
- AutoProfileV2SolverClient.cs
- PipelineDataClasses/
-  AP2_HorizontalArc.cs
-  AP2_HorizontalArcs.cs
-  AP2_PipelineData.cs
-  AP2_ProfileViewData.cs
-  AP2_SurfaceProfileData.cs
-  AP2_Utility.cs
-  Enums/AP_Relation.cs
-  PipelineDataBase.cs
-LongitudinalProfiles/Detailing/BlockDetailing/
- BlockDetailerBase.cs
- BlockDetailerFactory.cs
- BlockDetailingContext.cs
- DetailerAfgrening.cs
- DetailerAfgreningBelongsToInverted.cs
- DetailerBuerør.cs
- DetailerGeneric.cs
- IBlockDetailer.cs
-LongitudinalProfiles/Detailing/ProfileViewSymbol/
- BlockBase.cs
- CirkelBund.cs
- CirkelTop.cs
- El04.cs
- El10.cs
- El132.cs
- El30.cs
- El50.cs
- El60.cs
- ElLuft.cs
- IProfileViewSymbol.cs
- ProfileViewSymbol.cs
- ProfileViewSymbolFactory.cs
+LerHatchLayers/
+ LerHatchLayers.cs
+ LerHatchLayersCommand.cs
+LERPathCrawl/
+ LerCrawlDrawingWriter.cs
+ LerCrawlGraph.cs
+ LerCrawlModels.cs
+ LerCrawlPolylineBuilder.cs
+ LerCrawlReader.cs
+ LerCrawlReferenceIdentity.cs
+ LerPathCrawlCommand.cs
+LERProbe/
+ LerProbeCommand.cs
+ LerProbeGraphicBuilder.cs
+ LerProbeHighlight.cs
+ LerProbeModels.cs
+ LerProbeReader.cs
+ LerProbeSession.cs
+ LerProbeWindow.cs
 LongitudinalProfiles/
- JsonConverters.cs
+ Alignments/
+  Wrappers/
+   IWrapper.cs
+   Wrapper.cs
+  Commands.cs
+ AutoProfile/
+  AutoProfileClasses/
+   ExecutionControl/
+    FilletFailureReason.cs
+    FilletResultBase.cs
+    FilletResultThreePart.cs
+    FilletValidation.cs
+    VertexKey.cs
+   Extensions/
+    LinkedListExtensions.cs
+    PolylineSegmentExtensions.cs
+    Vector2dExtensions.cs
+   FilletStrategies/
+    FilletMath.cs
+    FilletStrategyArcToArc.cs
+    FilletStrategyArcToLine.cs
+    FilletStrategyLineToArc.cs
+    FilletStrategyLineToLine.cs
+    FilletStrategyManager.cs
+   Interfaces/
+    IFilletRadiusProvider.cs
+    IFilletResult.cs
+    IFilletStrategy.cs
+    IPolylineBuilder.cs
+    IPolylineSegment.cs
+    ISegmentExtractor.cs
+    ITriageStrategy.cs
+   SegmentImplementations/
+    PolylineArcSegment.cs
+    PolylineLineSegment.cs
+   Services/
+    PolylineBuilder.cs
+    PolylineSanitizer.cs
+    RadiusProvider.cs
+    SegmentExtractor.cs
+   TriageStrategies/
+    TriageStrategyArcLineS2Short.cs
+    TriageStrategyLineArcS1Short.cs
+    TriageStrategyManager.cs
+   AutoProfileFilleter.cs
+  PipelineDataClasses/
+   Enums/
+    AP_Relation.cs
+    AP_Status.cs
+   AP_HorizontalArc.cs
+   AP_PipelineData.cs
+   AP_ProfileViewData.cs
+   AP_SurfaceProfileData.cs
+   AP_Utility.cs
+   PipelineDataBase.cs
+  Auto Profile.cs
+  PolylineExportSegment.cs
+ AutoProfileV2/
+  PipelineDataClasses/
+   Enums/AP_Relation.cs
+   AP2_HorizontalArc.cs
+   AP2_HorizontalArcs.cs
+   AP2_PipelineData.cs
+   AP2_ProfileViewData.cs
+   AP2_SurfaceProfileData.cs
+   AP2_Utility.cs
+   PipelineDataBase.cs
+  Solver/
+   CaseIo.cs
+   Corridor.cs
+   Geometry.cs
+   Polyarc.cs
+   Primitives.cs
+   ProfileLp.cs
+   Settings.cs
+   Solver.cs
+   Spec.cs
+  AutoProfileV2.cs
+  AutoProfileV2NativeSolver.cs
+  AutoProfileV2PipelineCollector.cs
+  AutoProfileV2SolverClient.cs
+ Baseline/
+  ProfileBaselineCommand.cs
+  ProfileBaselineGeometry.cs
+  ProfileBaselineStations.cs
+ Detailing/
+  BlockDetailing/
+   BlockDetailerBase.cs
+   BlockDetailerFactory.cs
+   BlockDetailingContext.cs
+   DetailerAfgrening.cs
+   DetailerAfgreningBelongsToInverted.cs
+   DetailerBuerør.cs
+   DetailerGeneric.cs
+   IBlockDetailer.cs
+  ProfileViewSymbol/
+   BlockBase.cs
+   CirkelBund.cs
+   CirkelTop.cs
+   El04.cs
+   El10.cs
+   El132.cs
+   El30.cs
+   El50.cs
+   El60.cs
+   ElLuft.cs
+   EnercityKanal.cs
+   EnercityRoer.cs
+   EnercityTele.cs
+   IProfileViewSymbol.cs
+   ProfileViewSymbol.cs
+   ProfileViewSymbolFactory.cs
  KoteReport/
   Connection.cs
   KoteReport.cs
   KREdge.cs
   KRNode.cs
  Ler3dManager/Ler3dManager.cs
- LongitudinalProfileTools.cs
+ Quality/
+  ProfileQaCommands.cs
+  ProfileQaCrossingBlockSelection.cs
+  ProfileQaCrossingDetails.cs
+  ProfileQaCrossingPolicy.cs
+  ProfileQaCrossings.cs
+  ProfileQaGeometry.cs
+  ProfileQaLevels.cs
+  ProfileQaRadii.cs
+  ProfileQaTable.cs
  Relocability/
   LerTypeResolution.cs
   Relocability.cs
+ ExtendProfilesToViewCommand.cs
+ JsonConverters.cs
+ LongitudinalProfileTools.cs
+ NPPLPlacement.cs
+ ProfileConversionSelection.cs
+ ProfileExtensionRules.cs
+ ProfileResults.cs
+ ProfileViewProximity.cs
+ SetMidtLabelSetCommand.cs
  TrenchSamplingPoint.cs
-MoreLinq/
- DistinctBy.cs
- MoreLinq.cs
+MoreLinq/DistinctBy.cs
 MPE/
+ AutoAmkB/
+  AutoAmkBChecks.cs
+  AutoAmkBCommand.cs
+  AutoAmkBDefaultRules.cs
+  AutoAmkBEngine.cs
+  AutoAmkBGeometry.cs
+  AutoAmkBMap.cs
+  AutoAmkBModels.cs
+  AutoAmkBRules.cs
+  AutoAmkBUnions.cs
  Ler2Project/Ler2Project.cs
+ Ler3DNetwork/
+  LerAnalyseNetwork/
+   ViewModels/LerAnalyseNetworkViewModel.cs
+   Views/LerAnalyseNetworkView.xaml.cs
+   LerAnalyseNetworkAnalyzer.cs
+   LerAnalyseNetworkCommand.cs
+   LerAnalyseNetworkModels.cs
+   LerAnalyseNetworkPalette.cs
+   LerAnalyseNetworkRuntime.cs
+   LerAnalyseNetworkState.cs
+   LerIslandFixer.cs
+  LerConnectNetwork/
+   ViewModels/LERConnectNetworkViewModel.cs
+   Views/LERConnectNetworkView.xaml.cs
+   LERConnectNetworkAnalyzer.cs
+   LERConnectNetworkCommand.cs
+   LERConnectNetworkModels.cs
+   LERConnectNetworkPalette.cs
+   LERConnectNetworkRuntime.cs
+   LERConnectNetworkState.cs
+  Shared/
+   LerGather.cs
+   LerModels.cs
+   LerNodeIndexer.cs
+   LerPreviewManager.cs
+   LerRebuild.cs
+   LerSlopeArrowManager.cs
  LERCompareTerrain/LERCompareTerrain.cs
- MatchBBR/MatchBBR.cs
+ MapConnections/
+  Views/MapConnectionsView.xaml.cs
+  FwdCommand.cs
+  LpConnectionResolver.cs
+  LpViewJumper.cs
+  MapConnectionsCommand.cs
+  MapConnectionsGraphLayout.cs
+  MapConnectionsModels.cs
+  MapConnectionsPalette.cs
+  MapConnectionsRuntime.cs
+ MatchBBR/
+  ViewModels/
+   CompareRuleViewModel.cs
+   CompareTabViewModel.cs
+   ExcelTabViewModel.cs
+   MatchBbrItemViewModels.cs
+   MatchBbrViewModel.cs
+  Views/
+   MatchBbrCompareView.xaml.cs
+   MatchBbrExcelView.xaml.cs
+   MatchBbrTheme.cs
+  MatchBbrAddressKey.cs
+  MatchBbrCircleExport.cs
+  MatchBbrCommand.cs
+  MatchBbrExport.cs
+  MatchBbrGather.cs
+  MatchBbrMatcher.cs
+  MatchBbrModels.cs
+  MatchBbrObjectData.cs
+  MatchBbrPalette.cs
+  MatchBbrPreview.cs
+  MatchBbrRuleStore.cs
+  MatchBbrRuntime.cs
+  MatchBbrState.cs
+  MatchBbrWriteBack.cs
+ NSAlignmentCrawl/
+  NSAlignmentCrawlCommands.cs
+  NSAlignmentCrawlGraphBuilder.cs
+  NSAlignmentCrawlModels.cs
+  NSAlignmentCrawlNetworkReader.cs
+  NSAlignmentCrawlPathfinder.cs
+  NSAlignmentCrawlPinSet.cs
+  NSAlignmentCrawlPointTracker.cs
+  NSAlignmentCrawlPolylineBuilder.cs
+  NSAlignmentCrawlPreviewManager.cs
+  NSAlignmentCrawlStartMarker.cs
+  NSAlignmentDirectionsCommand.cs
  PipePlan/
+  ViewModels/PipePlanSettingsViewModel.cs
+  Views/PipePlanSettingsView.xaml.cs
+  NSPaletteAdapter.cs
   PipePlanAnalysis.cs
+  PipePlanArcGeometry.cs
+  PipePlanBendCalculator.cs
+  PipePlanCollapseService.cs
   PipePlanCommands.cs
+  PipePlanCrowdedCornerSolver.cs
   PipePlanEditSession.cs
-  PipePlanFittings.cs
   PipePlanGeometryValidator.cs
   PipePlanHandleMarkerManager.cs
+  PipePlanLayerResolver.cs
   PipePlanMetadata.cs
   PipePlanModels.cs
+  PipePlanPairEditSession.cs
+  PipePlanPairGapStore.cs
+  PipePlanPairGeometry.cs
+  PipePlanPairMetadata.cs
+  PipePlanPairModels.cs
+  PipePlanPairRunLocator.cs
+  PipePlanPairSpacingResolver.cs
+  PipePlanPairTangent.cs
+  PipePlanPairWriter.cs
   PipePlanPalette.cs
+  PipePlanParallelOffset.cs
+  PipePlanPolylineMutator.cs
+  PipePlanPolylineWriter.cs
   PipePlanPreviewManager.cs
+  PipePlanRadiusStore.cs
+  PipePlanReverseSolver.cs
   PipePlanRuntime.cs
+  PipePlanSharpCornerMarkerManager.cs
   PipePlanSolver.cs
-  PipePlanSplitService.cs
   PipePlanState.cs
   PipePlanTrackers.cs
+  PipePlanUnions.cs
   PipePlanUtilities.cs
+  PipePlanWidthCalculator.cs
+ PipePlanDE/
+  ViewModels/
+   PipePlanDESettingsViewModel.cs
+   PipePlanDESizeViewModel.cs
+   PipePlanDEStatusViewModel.cs
+  Views/
+   PipePlanDESettingsView.xaml.cs
+   PipePlanDESizeView.xaml.cs
+   PipePlanDETheme.cs
+  PipePlanDEAnnotationGeometry.cs
+  PipePlanDEAnnotationSettingsDialog.cs
+  PipePlanDEAnnotationStore.cs
+  PipePlanDEAnnotationWriter.cs
+  PipePlanDEBendRadiusTable.cs
+  PipePlanDECommands.cs
+  PipePlanDEEditSession.cs
+  PipePlanDEEditTrackers.cs
+  PipePlanDEGeometryBuilder.cs
+  PipePlanDEHandleMarkerManager.cs
+  PipePlanDEMetadata.cs
+  PipePlanDEPaletteBase.cs
+  PipePlanDEParameters.cs
+  PipePlanDEParameterStore.cs
+  PipePlanDEPointTracker.cs
+  PipePlanDEPolylineWriter.cs
+  PipePlanDEPreviewManager.cs
+  PipePlanDERunLocator.cs
+  PipePlanDERuntime.cs
+  PipePlanDESettingsPalette.cs
+  PipePlanDESizePalette.cs
+  PipePlanDESnap.cs
+  PipePlanDEStandardTable.cs
+  PipePlanDEState.cs
+  PipePlanDETrenchWriter.cs
+ PlaceAlignmentMarker/
+  AlignmentMarkerBlock.cs
+  AlignmentPicker.cs
+  PlaceAlignmentMarkerCommand.cs
+ PlaceLongitudinalBlock/
+  AutoCadCall.cs
+  ComponentCataloguePicker.cs
+  FremtidBlockWriter.cs
+  FremtidHandoff.cs
+  GraphLinks.cs
+  LongitudinalBlockPick.cs
+  PipeTrimmer.cs
+  PlaceLongitudinalBlockCommand.cs
+  PlaceLongitudinalBlockFvCommand.cs
+  ProfileViewStationResolver.cs
+  PropertySetFields.cs
+  SameFile.cs
+ Shared/
+  PaletteSizing.cs
+  XlsxReader.cs
+  XlsxWriter.cs
+ SplitStik/
+  D2rModel.cs
+  D2rReader.cs
+  SplitStikCommand.cs
+  SplitStikRunBuilder.cs
+  SplitStikWriter.cs
+ TblCrawl/
+  TblCrawlCommands.cs
+  TblPartner.cs
+  TblStretchCutter.cs
+  TblStretchGeometry.cs
+ TerrainKoteCompare/
+  TerrainKoteCompare.cs
+  TerrainKoteCompareExport.cs
+  TerrainKoteCompareModel.cs
+  TerrainKoteCompareRenderers.cs
 MSM/MSMScripts.cs
 NetTopologySuite/NTSConversion.cs
-obj/x64/Debug/
+obj/Debug/
+ BatchProcessing/BPUIv2/UI/
+  DrawingList/DrawingListDialog.g.cs
+  FilterEditor/FilterEditorDialog.g.cs
+  InputsDialog/InputsDialog.g.cs
+  SequenceComposer/SequenceComposerWindow.g.cs
+  BatchProcessingControl.g.cs
+ CmdUI/UI/ConfigurationControl.g.cs
+ DataScience/PropertySetBrowser/PropertySetBrowserWindow.g.cs
+ FjernvarmeFremtidig/VejkantOffset/UI/Views/OffsetPaletteView.g.cs
+ GraphWriteV2/Theming/UI/LabelThemeDesignerWindow.g.cs
+ MPE/
+  Ler3DNetwork/
+   LerAnalyseNetwork/Views/LerAnalyseNetworkView.g.cs
+   LerConnectNetwork/Views/LERConnectNetworkView.g.cs
+  MapConnections/Views/MapConnectionsView.g.cs
+  MatchBBR/Views/
+   MatchBbrCompareView.g.cs
+   MatchBbrExcelView.g.cs
+  PipePlan/Views/PipePlanSettingsView.g.cs
+  PipePlanDE/Views/
+   PipePlanDESettingsView.g.cs
+   PipePlanDESizeView.g.cs
  .NETCoreApp,Version=v8.0.AssemblyAttributes.cs
+ DictionaryViewer.g.cs
+ GeneratedInternalTypeHelper.g.cs
+ InputBox.g.cs
  IntersectUtilities.AssemblyInfo.cs
  IntersectUtilities.GlobalUsings.g.cs
-ObsoleteMethods.cs
-ODDataConverter.cs
+ LinetypeEditorWindow.g.cs
+ ManholeCheckWindow.g.cs
+ MultiInputs.g.cs
+ PipeSettingsWindow.g.cs
+ PropertySetTreeView.g.cs
+ TaskProgressWindow.g.cs
+ TextReport.g.cs
 PipelineNetworkSystem/PipelineNetworkCommands.cs
-PipelineSizeArray.cs
-PipeScheduleV2/PipeScheduleV2.cs
-PipeSettingsCommands.cs
-PlanDetailing/Components/
- Branch.cs
- Bueror.cs
- ComponentData.cs
- ElbowPreinsulated.cs
- ElbowWeldFitting.cs
- PertTee.cs
- Transition.cs
 PlanDetailing/
+ Components/
+  Branch.cs
+  Bueror.cs
+  ComponentData.cs
+  ElbowPreinsulated.cs
+  ElbowWeldFitting.cs
+  PertTee.cs
+  Transition.cs
  LineTypes.cs
  PlanDetailing.cs
 PlanProduction/
+ FinalizeSheetsReport.cs
  PlanProduction.cs
  SheetProductionsCommands.cs
  ViewFrameDrawing.cs
  ViewFramesCollection.cs
-PolylineCurvingDev.cs
 Properties/Algorithms/KMeansPP.cs
 Testing/Testing.cs
+UI/DarkTitleBarHelper.cs
+BendRadiusLabelMarkerManager.cs
+BuerorRadiusCommands.cs
+ClosestPolylinesCommand.cs
+ColorUtils.cs
+ConvexHull.cs
+DevReloadCommandRegistration.cs
+FjvZoneCommands.cs
+GeoJsonFeatureCollection.cs
+Intersect.cs
+ObsoleteMethods.cs
+ODDataConverter.cs
+PipeSettingsCommands.cs
+PolylineCurvingDev.cs
+TangentArcFromTwoLines.cs
+TextRotationCommands.cs
 Utils.cs
 
+[frameworkPacks]
+Microsoft.AspNetCore.App.Ref
+Microsoft.NETCore.App.Ref
+Microsoft.WindowsDesktop.App.Ref
+
 [metadataReferences]
-../../../../../../../Program Files/Autodesk/AutoCAD 2025/ACA/
- AecArchMgd.dll
- AecBaseMgd.dll
- AecPropDataMgd.dll
-../../../../../../../Program Files/Autodesk/AutoCAD 2025/
- accoremgd.dll
- AcCui.dll
- acdbmgd.dll
- acdbmgdbrep.dll
- AcDx.dll
- acmgd.dll
- AcMPolygonMGD.dll
- AcMr.DLL
- AcSeamless.dll
- AcTcMgd.dll
- AcWindows.dll
- AdUiPalettes.dll
- AdWindows.dll
- C3D/
-  AeccDataShortcutMgd.dll
-  AeccDbMgd.dll
- Map/ManagedMapApi.dll
-<DOTNET>/packs/Microsoft.AspNetCore.App.Ref/8.0.27/ref/net8.0/
- Microsoft.AspNetCore.Antiforgery.dll
- Microsoft.AspNetCore.Authentication.Abstractions.dll
- Microsoft.AspNetCore.Authentication.BearerToken.dll
- Microsoft.AspNetCore.Authentication.Cookies.dll
- Microsoft.AspNetCore.Authentication.Core.dll
- Microsoft.AspNetCore.Authentication.dll
- Microsoft.AspNetCore.Authentication.OAuth.dll
- Microsoft.AspNetCore.Authorization.dll
- Microsoft.AspNetCore.Authorization.Policy.dll
- Microsoft.AspNetCore.Components.Authorization.dll
- Microsoft.AspNetCore.Components.dll
- Microsoft.AspNetCore.Components.Endpoints.dll
- Microsoft.AspNetCore.Components.Forms.dll
- Microsoft.AspNetCore.Components.Server.dll
- Microsoft.AspNetCore.Components.Web.dll
- Microsoft.AspNetCore.Connections.Abstractions.dll
- Microsoft.AspNetCore.CookiePolicy.dll
- Microsoft.AspNetCore.Cors.dll
- Microsoft.AspNetCore.Cryptography.Internal.dll
- Microsoft.AspNetCore.Cryptography.KeyDerivation.dll
- Microsoft.AspNetCore.DataProtection.Abstractions.dll
- Microsoft.AspNetCore.DataProtection.dll
- Microsoft.AspNetCore.DataProtection.Extensions.dll
- Microsoft.AspNetCore.Diagnostics.Abstractions.dll
- Microsoft.AspNetCore.Diagnostics.dll
- Microsoft.AspNetCore.Diagnostics.HealthChecks.dll
- Microsoft.AspNetCore.dll
- Microsoft.AspNetCore.HostFiltering.dll
- Microsoft.AspNetCore.Hosting.Abstractions.dll
- Microsoft.AspNetCore.Hosting.dll
- Microsoft.AspNetCore.Hosting.Server.Abstractions.dll
- Microsoft.AspNetCore.Html.Abstractions.dll
- Microsoft.AspNetCore.Http.Abstractions.dll
- Microsoft.AspNetCore.Http.Connections.Common.dll
- Microsoft.AspNetCore.Http.Connections.dll
- Microsoft.AspNetCore.Http.dll
- Microsoft.AspNetCore.Http.Extensions.dll
- Microsoft.AspNetCore.Http.Features.dll
- Microsoft.AspNetCore.Http.Results.dll
- Microsoft.AspNetCore.HttpLogging.dll
- Microsoft.AspNetCore.HttpOverrides.dll
- Microsoft.AspNetCore.HttpsPolicy.dll
- Microsoft.AspNetCore.Identity.dll
- Microsoft.AspNetCore.Localization.dll
- Microsoft.AspNetCore.Localization.Routing.dll
- Microsoft.AspNetCore.Metadata.dll
- Microsoft.AspNetCore.Mvc.Abstractions.dll
- Microsoft.AspNetCore.Mvc.ApiExplorer.dll
- Microsoft.AspNetCore.Mvc.Core.dll
- Microsoft.AspNetCore.Mvc.Cors.dll
- Microsoft.AspNetCore.Mvc.DataAnnotations.dll
- Microsoft.AspNetCore.Mvc.dll
- Microsoft.AspNetCore.Mvc.Formatters.Json.dll
- Microsoft.AspNetCore.Mvc.Formatters.Xml.dll
- Microsoft.AspNetCore.Mvc.Localization.dll
- Microsoft.AspNetCore.Mvc.Razor.dll
- Microsoft.AspNetCore.Mvc.RazorPages.dll
- Microsoft.AspNetCore.Mvc.TagHelpers.dll
- Microsoft.AspNetCore.Mvc.ViewFeatures.dll
- Microsoft.AspNetCore.OutputCaching.dll
- Microsoft.AspNetCore.RateLimiting.dll
- Microsoft.AspNetCore.Razor.dll
- Microsoft.AspNetCore.Razor.Runtime.dll
- Microsoft.AspNetCore.RequestDecompression.dll
- Microsoft.AspNetCore.ResponseCaching.Abstractions.dll
- Microsoft.AspNetCore.ResponseCaching.dll
- Microsoft.AspNetCore.ResponseCompression.dll
- Microsoft.AspNetCore.Rewrite.dll
- Microsoft.AspNetCore.Routing.Abstractions.dll
- Microsoft.AspNetCore.Routing.dll
- Microsoft.AspNetCore.Server.HttpSys.dll
- Microsoft.AspNetCore.Server.IIS.dll
- Microsoft.AspNetCore.Server.IISIntegration.dll
- Microsoft.AspNetCore.Server.Kestrel.Core.dll
- Microsoft.AspNetCore.Server.Kestrel.dll
- Microsoft.AspNetCore.Server.Kestrel.Transport.NamedPipes.dll
- Microsoft.AspNetCore.Server.Kestrel.Transport.Quic.dll
- Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets.dll
- Microsoft.AspNetCore.Session.dll
- Microsoft.AspNetCore.SignalR.Common.dll
- Microsoft.AspNetCore.SignalR.Core.dll
- Microsoft.AspNetCore.SignalR.dll
- Microsoft.AspNetCore.SignalR.Protocols.Json.dll
- Microsoft.AspNetCore.StaticFiles.dll
- Microsoft.AspNetCore.WebSockets.dll
- Microsoft.AspNetCore.WebUtilities.dll
- Microsoft.Extensions.Caching.Abstractions.dll
- Microsoft.Extensions.Caching.Memory.dll
- Microsoft.Extensions.Configuration.Abstractions.dll
- Microsoft.Extensions.Configuration.Binder.dll
- Microsoft.Extensions.Configuration.CommandLine.dll
- Microsoft.Extensions.Configuration.dll
- Microsoft.Extensions.Configuration.EnvironmentVariables.dll
- Microsoft.Extensions.Configuration.FileExtensions.dll
- Microsoft.Extensions.Configuration.Ini.dll
- Microsoft.Extensions.Configuration.Json.dll
- Microsoft.Extensions.Configuration.KeyPerFile.dll
- Microsoft.Extensions.Configuration.UserSecrets.dll
- Microsoft.Extensions.Configuration.Xml.dll
- Microsoft.Extensions.DependencyInjection.Abstractions.dll
- Microsoft.Extensions.DependencyInjection.dll
- Microsoft.Extensions.Diagnostics.Abstractions.dll
- Microsoft.Extensions.Diagnostics.dll
- Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions.dll
- Microsoft.Extensions.Diagnostics.HealthChecks.dll
- Microsoft.Extensions.Features.dll
- Microsoft.Extensions.FileProviders.Abstractions.dll
- Microsoft.Extensions.FileProviders.Composite.dll
- Microsoft.Extensions.FileProviders.Embedded.dll
- Microsoft.Extensions.FileProviders.Physical.dll
- Microsoft.Extensions.FileSystemGlobbing.dll
- Microsoft.Extensions.Hosting.Abstractions.dll
- Microsoft.Extensions.Hosting.dll
- Microsoft.Extensions.Http.dll
- Microsoft.Extensions.Identity.Core.dll
- Microsoft.Extensions.Identity.Stores.dll
- Microsoft.Extensions.Localization.Abstractions.dll
- Microsoft.Extensions.Localization.dll
- Microsoft.Extensions.Logging.Abstractions.dll
- Microsoft.Extensions.Logging.Configuration.dll
- Microsoft.Extensions.Logging.Console.dll
- Microsoft.Extensions.Logging.Debug.dll
- Microsoft.Extensions.Logging.dll
- Microsoft.Extensions.Logging.EventLog.dll
- Microsoft.Extensions.Logging.EventSource.dll
- Microsoft.Extensions.Logging.TraceSource.dll
- Microsoft.Extensions.ObjectPool.dll
- Microsoft.Extensions.Options.ConfigurationExtensions.dll
- Microsoft.Extensions.Options.DataAnnotations.dll
- Microsoft.Extensions.Options.dll
- Microsoft.Extensions.Primitives.dll
- Microsoft.Extensions.WebEncoders.dll
- Microsoft.JSInterop.dll
- Microsoft.Net.Http.Headers.dll
- System.IO.Pipelines.dll
- System.Threading.RateLimiting.dll
-<DOTNET>/packs/Microsoft.NETCore.App.Ref/8.0.27/ref/net8.0/
- Microsoft.CSharp.dll
- Microsoft.VisualBasic.Core.dll
- Microsoft.Win32.Primitives.dll
- Microsoft.Win32.Registry.dll
- mscorlib.dll
- netstandard.dll
- System.AppContext.dll
- System.Buffers.dll
- System.Collections.Concurrent.dll
- System.Collections.dll
- System.Collections.Immutable.dll
- System.Collections.NonGeneric.dll
- System.Collections.Specialized.dll
- System.ComponentModel.Annotations.dll
- System.ComponentModel.DataAnnotations.dll
- System.ComponentModel.dll
- System.ComponentModel.EventBasedAsync.dll
- System.ComponentModel.Primitives.dll
- System.ComponentModel.TypeConverter.dll
- System.Configuration.dll
- System.Console.dll
- System.Core.dll
- System.Data.Common.dll
- System.Data.DataSetExtensions.dll
- System.Data.dll
- System.Diagnostics.Contracts.dll
- System.Diagnostics.Debug.dll
- System.Diagnostics.DiagnosticSource.dll
- System.Diagnostics.FileVersionInfo.dll
- System.Diagnostics.Process.dll
- System.Diagnostics.StackTrace.dll
- System.Diagnostics.TextWriterTraceListener.dll
- System.Diagnostics.Tools.dll
- System.Diagnostics.TraceSource.dll
- System.Diagnostics.Tracing.dll
- System.dll
- System.Drawing.Primitives.dll
- System.Dynamic.Runtime.dll
- System.Formats.Asn1.dll
- System.Formats.Tar.dll
- System.Globalization.Calendars.dll
- System.Globalization.dll
- System.Globalization.Extensions.dll
- System.IO.Compression.Brotli.dll
- System.IO.Compression.dll
- System.IO.Compression.FileSystem.dll
- System.IO.Compression.ZipFile.dll
- System.IO.dll
- System.IO.FileSystem.AccessControl.dll
- System.IO.FileSystem.dll
- System.IO.FileSystem.DriveInfo.dll
- System.IO.FileSystem.Primitives.dll
- System.IO.FileSystem.Watcher.dll
- System.IO.IsolatedStorage.dll
- System.IO.MemoryMappedFiles.dll
- System.IO.Pipes.AccessControl.dll
- System.IO.Pipes.dll
- System.IO.UnmanagedMemoryStream.dll
- System.Linq.dll
- System.Linq.Expressions.dll
- System.Linq.Parallel.dll
- System.Linq.Queryable.dll
- System.Memory.dll
- System.Net.dll
- System.Net.Http.dll
- System.Net.Http.Json.dll
- System.Net.HttpListener.dll
- System.Net.Mail.dll
- System.Net.NameResolution.dll
- System.Net.NetworkInformation.dll
- System.Net.Ping.dll
- System.Net.Primitives.dll
- System.Net.Quic.dll
- System.Net.Requests.dll
- System.Net.Security.dll
- System.Net.ServicePoint.dll
- System.Net.Sockets.dll
- System.Net.WebClient.dll
- System.Net.WebHeaderCollection.dll
- System.Net.WebProxy.dll
- System.Net.WebSockets.Client.dll
- System.Net.WebSockets.dll
- System.Numerics.dll
- System.Numerics.Vectors.dll
- System.ObjectModel.dll
- System.Reflection.DispatchProxy.dll
- System.Reflection.dll
- System.Reflection.Emit.dll
- System.Reflection.Emit.ILGeneration.dll
- System.Reflection.Emit.Lightweight.dll
- System.Reflection.Extensions.dll
- System.Reflection.Metadata.dll
- System.Reflection.Primitives.dll
- System.Reflection.TypeExtensions.dll
- System.Resources.Reader.dll
- System.Resources.ResourceManager.dll
- System.Resources.Writer.dll
- System.Runtime.CompilerServices.Unsafe.dll
- System.Runtime.CompilerServices.VisualC.dll
- System.Runtime.dll
- System.Runtime.Extensions.dll
- System.Runtime.Handles.dll
- System.Runtime.InteropServices.dll
- System.Runtime.InteropServices.JavaScript.dll
- System.Runtime.InteropServices.RuntimeInformation.dll
- System.Runtime.Intrinsics.dll
- System.Runtime.Loader.dll
- System.Runtime.Numerics.dll
- System.Runtime.Serialization.dll
- System.Runtime.Serialization.Formatters.dll
- System.Runtime.Serialization.Json.dll
- System.Runtime.Serialization.Primitives.dll
- System.Runtime.Serialization.Xml.dll
- System.Security.AccessControl.dll
- System.Security.Claims.dll
- System.Security.Cryptography.Algorithms.dll
- System.Security.Cryptography.Cng.dll
- System.Security.Cryptography.Csp.dll
- System.Security.Cryptography.dll
- System.Security.Cryptography.Encoding.dll
- System.Security.Cryptography.OpenSsl.dll
- System.Security.Cryptography.Primitives.dll
- System.Security.Cryptography.X509Certificates.dll
- System.Security.dll
- System.Security.Principal.dll
- System.Security.Principal.Windows.dll
- System.Security.SecureString.dll
- System.ServiceModel.Web.dll
- System.ServiceProcess.dll
- System.Text.Encoding.CodePages.dll
- System.Text.Encoding.dll
- System.Text.Encoding.Extensions.dll
- System.Text.Encodings.Web.dll
- System.Text.Json.dll
- System.Text.RegularExpressions.dll
- System.Threading.Channels.dll
- System.Threading.dll
- System.Threading.Overlapped.dll
- System.Threading.Tasks.Dataflow.dll
- System.Threading.Tasks.dll
- System.Threading.Tasks.Extensions.dll
- System.Threading.Tasks.Parallel.dll
- System.Threading.Thread.dll
- System.Threading.ThreadPool.dll
- System.Threading.Timer.dll
- System.Transactions.dll
- System.Transactions.Local.dll
- System.ValueTuple.dll
- System.Web.dll
- System.Web.HttpUtility.dll
- System.Windows.dll
- System.Xml.dll
- System.Xml.Linq.dll
- System.Xml.ReaderWriter.dll
- System.Xml.Serialization.dll
- System.Xml.XDocument.dll
- System.Xml.XmlDocument.dll
- System.Xml.XmlSerializer.dll
- System.Xml.XPath.dll
- System.Xml.XPath.XDocument.dll
-<DOTNET>/packs/Microsoft.WindowsDesktop.App.Ref/8.0.27/ref/net8.0/
- Accessibility.dll
- Microsoft.VisualBasic.dll
- Microsoft.VisualBasic.Forms.dll
- Microsoft.Win32.Registry.AccessControl.dll
- Microsoft.Win32.SystemEvents.dll
- PresentationCore.dll
- PresentationFramework.Aero.dll
- PresentationFramework.Aero2.dll
- PresentationFramework.AeroLite.dll
- PresentationFramework.Classic.dll
- PresentationFramework.dll
- PresentationFramework.Luna.dll
- PresentationFramework.Royale.dll
- PresentationUI.dll
- ReachFramework.dll
- System.CodeDom.dll
- System.Configuration.ConfigurationManager.dll
- System.Design.dll
- System.Diagnostics.EventLog.dll
- System.Diagnostics.PerformanceCounter.dll
- System.DirectoryServices.dll
- System.Drawing.Common.dll
- System.Drawing.Design.dll
- System.Drawing.dll
- System.IO.Packaging.dll
- System.Printing.dll
- System.Resources.Extensions.dll
- System.Security.Cryptography.Pkcs.dll
- System.Security.Cryptography.ProtectedData.dll
- System.Security.Cryptography.Xml.dll
- System.Security.Permissions.dll
- System.Threading.AccessControl.dll
- System.Windows.Controls.Ribbon.dll
- System.Windows.Extensions.dll
- System.Windows.Forms.Design.dll
- System.Windows.Forms.Design.Editors.dll
- System.Windows.Forms.dll
- System.Windows.Forms.Primitives.dll
- System.Windows.Input.Manipulations.dll
- System.Windows.Presentation.dll
- System.Xaml.dll
- UIAutomationClient.dll
- UIAutomationClientSideProviders.dll
- UIAutomationProvider.dll
- UIAutomationTypes.dll
- WindowsBase.dll
- WindowsFormsIntegration.dll
+../../../../../../../
+ ../X:/AutoCAD DRI - 01 Civil 3D/
+  Appload/2025/
+   NorsynObjectsInterop.dll
+   NorsynProjectionProfileLabelInterop.dll
+  NetloadV2/Dependencies/NET8/DarkUI.dll
+ Program Files/Autodesk/AutoCAD 2025/
+  ACA/
+   AecArchMgd.dll
+   AecBaseMgd.dll
+   AecPropDataMgd.dll
+   Autodesk.AEC.Interop.Base.dll
+    @embedInteropTypes
+  C3D/
+   AeccDataShortcutMgd.dll
+   AeccDbMgd.dll
+   Autodesk.AECC.Interop.Land.dll
+    @embedInteropTypes
+  Map/ManagedMapApi.dll
+  accoremgd.dll
+  AcCui.dll
+  acdbmgd.dll
+  acdbmgdbrep.dll
+  AcDx.dll
+  acmgd.dll
+  AcMPolygonMGD.dll
+  AcMr.DLL
+  AcSeamless.dll
+  AcTcMgd.dll
+  AcWindows.dll
+  AdUiPalettes.dll
+  AdWindows.dll
+  Autodesk.AutoCAD.Interop.Common.dll
+   @embedInteropTypes
 <NUGET>/
  communitytoolkit.mvvm/8.4.0/lib/net8.0-windows10.0.17763/CommunityToolkit.Mvvm.dll
+ csharpfunctionalextensions/3.7.0/lib/net8.0/CSharpFunctionalExtensions.dll
  csvhelper/33.0.1/lib/net8.0/CsvHelper.dll
  fluid.core/2.11.1/lib/net8.0/Fluid.dll
+ google.ortools/9.15.6755/lib/net8.0/Google.OrTools.dll
+ google.protobuf/3.33.1/lib/net5.0/Google.Protobuf.dll
+ mathnet.numerics/5.0.0/lib/net6.0/MathNet.Numerics.dll
  microsoft.aspnetcore.systemwebadapters/1.3.0/lib/net8.0/Microsoft.AspNetCore.SystemWebAdapters.dll
  microsoft.bcl.asyncinterfaces/9.0.0/lib/netstandard2.1/Microsoft.Bcl.AsyncInterfaces.dll
  microsoft.windows.sdk.net.ref/10.0.26100.57/lib/net8.0/
@@ -931,35 +1019,44 @@ Utils.cs
  sharpkml.core/6.1.0/lib/netstandard2.0/SharpKml.Core.dll
  system.runtime.caching/6.0.0/lib/net6.0/System.Runtime.Caching.dll
  timezoneconverter/6.1.0/lib/net6.0/TimeZoneConverter.dll
-X:/AutoCAD DRI - 01 Civil 3D/NetloadV2/Dependencies/NET8/DarkUI.dll
 
 [analyzerReferences]
-<DOTNET>/packs/Microsoft.AspNetCore.App.Ref/8.0.27/analyzers/dotnet/cs/
- Microsoft.AspNetCore.App.Analyzers.dll
- Microsoft.AspNetCore.App.CodeFixes.dll
- Microsoft.AspNetCore.Components.Analyzers.dll
-<DOTNET>/packs/Microsoft.AspNetCore.App.Ref/8.0.27/analyzers/dotnet/roslyn4.4/cs/
- Microsoft.Extensions.Logging.Generators.dll
- Microsoft.Extensions.Options.SourceGeneration.dll
-<DOTNET>/packs/Microsoft.NETCore.App.Ref/8.0.27/analyzers/dotnet/cs/
- Microsoft.Interop.ComInterfaceGenerator.dll
- Microsoft.Interop.JavaScript.JSImportGenerator.dll
- Microsoft.Interop.LibraryImportGenerator.dll
- Microsoft.Interop.SourceGeneration.dll
- System.Text.Json.SourceGeneration.dll
- System.Text.RegularExpressions.Generator.dll
-<DOTNET>/packs/Microsoft.WindowsDesktop.App.Ref/8.0.27/analyzers/dotnet/
- cs/System.Windows.Forms.Analyzers.CSharp.dll
- System.Windows.Forms.Analyzers.dll
-<DOTNET>/sdk/10.0.300/Sdks/Microsoft.NET.Sdk/analyzers/
+<NETSDK>/Sdks/Microsoft.NET.Sdk/analyzers/
  Microsoft.CodeAnalysis.CSharp.NetAnalyzers.dll
  Microsoft.CodeAnalysis.NetAnalyzers.dll
-<NUGET>/communitytoolkit.mvvm/8.4.0/analyzers/dotnet/roslyn4.12/cs/
- CommunityToolkit.Mvvm.CodeFixers.dll
- CommunityToolkit.Mvvm.SourceGenerators.dll
-<NUGET>/microsoft.windows.sdk.net.ref/10.0.26100.57/analyzers/dotnet/cs/WinRT.SourceGenerator.dll
+<NUGET>/
+ communitytoolkit.mvvm/8.4.0/analyzers/dotnet/roslyn4.12/cs/
+  CommunityToolkit.Mvvm.CodeFixers.dll
+  CommunityToolkit.Mvvm.SourceGenerators.dll
+ microsoft.windows.sdk.net.ref/10.0.26100.57/analyzers/dotnet/cs/WinRT.SourceGenerator.dll
+
+[sdkAnalyzerConfigPolicy]
+Microsoft.NET.Sdk/analyzers
 
 [analyzerConfigFiles]
-../.editorconfig
-<DOTNET>/sdk/10.0.300/Sdks/Microsoft.NET.Sdk/analyzers/build/config/analysislevel_8_default.globalconfig
-obj/x64/Debug/IntersectUtilities.GeneratedMSBuildEditorConfig.editorconfig
+../
+ ../../../../../../../X:/GitHub/DamgaardRI/NorsynDrawingTools/.editorconfig
+ .editorconfig
+obj/Debug/IntersectUtilities.GeneratedMSBuildEditorConfig.editorconfig
+
+[embeddedResources]
+../
+ FormsSHARED/Forms/
+  OverlayForm.resx
+  StringGridForm.resx
+  TGridForm.resx
+ PipelineSHARED/PipeSettingsForm.resx
+BatchProcessing/Form1.resx
+DataScience/MergeReportStyles.css
+Forms/PipeSettingsForm/PipeSettingsForm.resx
+MPE/
+ AutoAmkB/AutoAmkBKort.html
+ MatchBBR/Views/MatchBbrTheme.xaml
+ PipePlan/Views/DarkTheme.xaml
+ PipePlanDE/Views/RegelGrabenprofil.png
+
+[projectReferences]
+
+[capabilities]
+Pack
+SupportsHotReload
