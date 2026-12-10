@@ -10,18 +10,43 @@ using IntersectUtilities.MPE.PipePlan;
 namespace IntersectUtilities.MPE.PipePlanDE.ViewModels;
 
 /// <summary>
-/// Drives the PDSETTINGS palette: the editable Regel-Grabenprofil parameter table
-/// alongside the reference diagram. Pure per-drawing configuration — it neither knows
-/// nor sets the active drawing DN (that lives in the PDDRAW size palette /
-/// <see cref="PipePlanDEState"/>). Edits are persisted to the active drawing via
-/// <see cref="PipePlanDEParameterStore"/>.
+/// Drives the PDSETTINGS palette: one tab per pipe system, each with its editable
+/// Regel-Grabenprofil parameter table, beside the reference diagram. Pure per-drawing
+/// configuration — it neither knows nor sets the active system or DN (those live in the
+/// PDDRAW size palette / <see cref="PipePlanDEState"/>).
 /// </summary>
-internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusViewModel
+internal sealed class PipePlanDESettingsViewModel : PipePlanDEStatusViewModel
 {
-    public PipePlanDESettingsViewModel()
+    /// <summary>The tabs, Isoplus first.</summary>
+    public IReadOnlyList<PipePlanDESystemTableViewModel> Tables { get; } =
+        PipePlanDESystem.All.Select(system => new PipePlanDESystemTableViewModel(system)).ToList();
+
+    public override void Reload()
     {
+        foreach (PipePlanDESystemTableViewModel table in Tables)
+        {
+            table.Reload();
+        }
+    }
+}
+
+/// <summary>
+/// One tab of PDSETTINGS: the table of one pipe system, with its own status line and its own
+/// "Gem" and "Nulstil alle". Edits are persisted to the active drawing, apart from the other
+/// system's, via <see cref="PipePlanDEParameterStore"/>.
+/// </summary>
+internal sealed partial class PipePlanDESystemTableViewModel : PipePlanDEStatusViewModel
+{
+    private readonly PipePlanDESystem _system;
+
+    public PipePlanDESystemTableViewModel(PipePlanDESystem system)
+    {
+        _system = system;
         Status = "Rediger parametre og gem.";
     }
+
+    /// <summary>The tab's header.</summary>
+    public string Name => _system.Name;
 
     /// <summary>One editable row per parameter table band (all DNs, all columns).</summary>
     public ObservableCollection<PipePlanDEParamRowVm> Rows { get; } = new();
@@ -75,7 +100,7 @@ internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusView
         int saved = toSave.Count;
         using (doc.LockDocument())
         {
-            PipePlanDEParameterStore.SetMany(db, PipePlanDESystem.Isoplus, toSave);
+            PipePlanDEParameterStore.SetMany(db, _system, toSave);
         }
 
         // Only refresh from the store when everything saved cleanly. On any failure we
@@ -105,7 +130,7 @@ internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusView
         Database db = doc.Database;
         using (doc.LockDocument())
         {
-            PipePlanDEParameterStore.ResetAll(db, PipePlanDESystem.Isoplus);
+            PipePlanDEParameterStore.ResetAll(db, _system);
         }
 
         LoadRows();
@@ -118,8 +143,8 @@ internal sealed partial class PipePlanDESettingsViewModel : PipePlanDEStatusView
         Database? db = GetActiveDatabase();
 
         IReadOnlyList<PipePlanDEParameterEntry> entries = db is not null
-            ? PipePlanDEParameterStore.EnumerateAll(db, PipePlanDESystem.Isoplus)
-            : PipePlanDEStandardTable.Rows
+            ? PipePlanDEParameterStore.EnumerateAll(db, _system)
+            : _system.Rows
                 .Select(r => new PipePlanDEParameterEntry(r.Dn, r.Label, r.Parameters, IsOverride: false))
                 .ToList();
 

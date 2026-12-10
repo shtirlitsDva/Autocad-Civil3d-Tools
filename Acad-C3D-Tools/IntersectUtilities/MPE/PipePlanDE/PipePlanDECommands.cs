@@ -17,7 +17,8 @@ public partial class Intersect
     /// <command>PDSETTINGS</command>
     /// <summary>
     /// Shows the PipePlanDE settings palette for editing the per-DN parameter table (z1, d, x, ... b, B, B1) against
-    /// the Regel-Grabenprofil diagram. Overrides are saved to the active drawing; the DN to draw is picked in PDDRAW.
+    /// the Regel-Grabenprofil diagram, in one tab per pipe system (Isoplus, CASAFLEX). Overrides are saved to the
+    /// active drawing, per system; the system and DN to draw are picked in PDDRAW.
     /// </summary>
     /// <category>PipePlanDE</category>
     [CommandMethod("PDSETTINGS")]
